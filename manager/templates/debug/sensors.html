@@ -7,7 +7,7 @@
 <p><a class="button" href="{{ url_for('debug.locations') }}">Names and locations</a></p>
 <section class="card" id="stubs" data-live="0">
   <h2>Stub sensors</h2>
-  <p>{{ 'On: made-up temperature and humidity for 7 rooms, with a day of history.' if stubs_running else 'Off. Switch on for made-up temperature and humidity in 7 rooms, to try the heat map without hardware.' }}</p>
+  <p>{{ 'On: made-up temperature, humidity, network speed and ping for 7 rooms, with a day of history.' if stubs_running else 'Off. Switch on for made-up temperature, humidity, network speed and ping in 7 rooms, to try the heat maps without hardware.' }}</p>
   <form action="{{ url_for('debug.stubs') }}" method="post" data-action>
     <button class="button" name="run" value="{{ 'off' if stubs_running else 'on' }}">Switch {{ 'off' if stubs_running else 'on' }}</button>
   </form>

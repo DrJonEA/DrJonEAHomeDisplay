@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ..flat_heatmap import MAP, MAP_H, OUTSIDE, WALL, ZONES, ramp_colour
 from ..flat_heatmap import W as MAP_W
-from ..heatmap import INDOOR, ZONE_CENTRES, ZONE_NAMES, indoor_span
+from ..heatmap import INDOOR, UNITS, ZONE_CENTRES, ZONE_NAMES, indoor_span, reading_text
 from ..images import (
     CALENDAR_HEIGHT, MOON_DARK_COLOR, MOON_LIT_COLOR, MOON_PHASE_ILLUMINATION, SUN_COLOR, TILE_SIZE,
     _rise_set_fraction,
@@ -22,7 +22,7 @@ from ..sensor_tiles import (
     LOST_COLOR, NODE_COLORS, STALE_DIM, TREND_SECONDS, _dim, _find_node, _fmt_mbps, latency_color, signal_level,
 )
 from ..tile_data import SENSOR_KINDS
-from .base import Panel, encode_png
+from .base import Panel, encode_png, heatmap_tiles
 
 WIDTH, HEIGHT = 640, 400
 SCALE = 2                   # drawn this much larger, then reduced
@@ -320,6 +320,8 @@ def draw_heatmap(data, metric, zone=None):
     values, _ = data.heatmap(metric, zone)
     tile, cell, left, top = Tile(), 19, 16, 12
     low, high = span = indoor_span(values)
+    unit = UNITS[metric]
+    beside = unit if len(unit) == 1 else ""     # longer ones go in the caption instead
     names = {number: name for name, number in ZONES.items()}
     grey = (50, 50, 54)     # no sensor, or outdoors
 
@@ -342,21 +344,22 @@ def draw_heatmap(data, metric, zone=None):
         if name not in values:
             tile.text(left + x * cell, top + y * cell, "-", 30, DIM, "center")
             continue
-        # A decimal where it fits; the narrow rooms get whole degrees.
-        text = "%.1f°" % values[name] if metric == "temperature" else "%.0f%%" % values[name]
+        # A decimal where it fits; the narrow rooms get whole numbers.
+        text = reading_text(metric, values[name]) + beside
         if tile.width(text, 32) > (width + 0.6) * cell:
-            text = "%.0f°" % values[name] if metric == "temperature" else "%.0f" % values[name]
+            text = "%.0f" % values[name] + ("°" if metric == "temperature" else "")
         tile.text(left + x * cell, top + y * cell, text, 32, ink, "center")
 
-    pattern = "%.1f°" if metric == "temperature" else "%.0f%%"
     y = HEIGHT - 30
-    text = ZONE_NAMES[zone] if zone else "Indoors, low to high"
+    text = ZONE_NAMES[zone] if zone else "Indoors, low to high" if beside else "low to high"
+    if not beside:
+        text = "%s, %s" % (text, unit) if zone else "%s, %s" % (unit, text)
     tile.text(left, y, text, 30, INK, max_width=320)
     start, length = 420, 130
-    tile.text(start - 10, y, pattern % low, 28, DIM, "right")
+    tile.text(start - 10, y, reading_text(metric, low) + beside, 28, DIM, "right")
     for i in range(length):
         tile.rect(start + i, y - 9, 1, 18, _dim(ramp_colour(metric, i, (0, length - 1)), 0.85))
-    tile.text(start + length + 10, y, pattern % high, 28, DIM)
+    tile.text(start + length + 10, y, reading_text(metric, high) + beside, 28, DIM)
     return tile.done()
 
 
@@ -463,10 +466,7 @@ class WebPanel(Panel):
         "ping": _draw_ping,
         "ping/group/<group>": _draw_ping,
         "ping/<node>": draw_ping_node,
-        "heatmap/temperature": lambda data: draw_heatmap(data, "temperature"),
-        "heatmap/humidity": lambda data: draw_heatmap(data, "humidity"),
-        "heatmap/temperature/<zone>": lambda data, zone: draw_heatmap(data, "temperature", zone),
-        "heatmap/humidity/<zone>": lambda data, zone: draw_heatmap(data, "humidity", zone),
+        **heatmap_tiles(draw_heatmap),
         "wan": draw_wan,
         "presence": draw_presence,
         "pride": draw_pride,

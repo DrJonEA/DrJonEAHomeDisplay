@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import time
 from zoneinfo import ZoneInfo
 
 from flask import Flask
@@ -9,6 +10,7 @@ from flask import Flask
 from .config import Config
 from .display_presets import DISPLAY_TOPIC, get_preset, preset_payload_json
 from .displays import Displays
+from .heatmap import zone_maps
 from .history import HistoryDatabase, HistoryRecorder
 from .mqtt_service import MqttService
 from .routes.api import create_api_blueprint
@@ -42,6 +44,13 @@ WEATHER_ANNOUNCE_MINUTES = list(range(5, 60, 5))
 FORECAST_ANNOUNCE_MINUTES = list(range(1, 60, 5))
 SOLAR_ANNOUNCE_MINUTES = [3, 18, 33, 48]
 CALENDAR_ANNOUNCE_MINUTES = [0]
+# Heat maps, in the minutes left over. They avoid the network sweep's minute and the one after it, and the
+# speed map follows soon after a sweep. Each is skipped while no indoor room has a live reading for it.
+HEATMAP_ANNOUNCE_MINUTES = {
+    "temperature": [2, 22, 32, 52],
+    "humidity": [13, 23, 43, 53],
+    "speed": [12, 42],
+}
 # Network sweep (MQTT ping, ICMP ping, speed tests) every 10 minutes, on minutes no announce uses:
 # announces make every display download a tile over HTTP, which would skew the measurements.
 NETWORK_SWEEP_MINUTES = list(range(7, 60, 10))
@@ -100,12 +109,26 @@ def create_app(config=None):
     scheduler.register("announce_forecast", lambda: announce("forecast"), FORECAST_ANNOUNCE_MINUTES, changes_display=True)
     scheduler.register("announce_solar", lambda: announce("solar"), SOLAR_ANNOUNCE_MINUTES, changes_display=True)
     scheduler.register("announce_calendar", lambda: announce("calendar"), CALENDAR_ANNOUNCE_MINUTES, changes_display=True)
+
+    def heatmap_ready(metric):
+        nodes = mqtt_service.sensor_store.snapshot(since=time.time())["nodes"]
+        return metric in zone_maps(nodes, app.sensor_config.sensors())
+
+    def announce_heatmap(metric):
+        return announce("heatmap_" + metric) if heatmap_ready(metric) else None
+
+    for metric, minutes in HEATMAP_ANNOUNCE_MINUTES.items():
+        scheduler.register("announce_heatmap_" + metric, lambda m=metric: announce_heatmap(m), minutes,
+                           changes_display=True)
+    app.heatmap_ready = heatmap_ready
+    app.arrival_hold_seconds = ARRIVAL_HOLD_SECONDS
     # When the schedule next changes what the displays show (for the web pages).
     app.announcements = {
         "weather": WEATHER_ANNOUNCE_MINUTES + WEATHER_SCHEDULE_MINUTES,
         "forecast": FORECAST_ANNOUNCE_MINUTES,
         "solar": SOLAR_ANNOUNCE_MINUTES,
         "cal": CALENDAR_ANNOUNCE_MINUTES,
+        **{"heatmap/" + metric: minutes for metric, minutes in HEATMAP_ANNOUNCE_MINUTES.items()},
     }
     network_sweep = NetworkSweep(mqtt_service, mqtt_service.sensor_store)
     network_sweep.schedule_minutes = NETWORK_SWEEP_MINUTES

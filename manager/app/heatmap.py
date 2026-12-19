@@ -8,7 +8,13 @@ import time
 from .flat_heatmap import MAP, MAP_H, OUTSIDE, W, WALL, ZONES
 from .stub_sensors import STUB_GROUP
 
-METRICS = ("temperature", "humidity")
+METRICS = {     # heat map -> the sensor store's reading
+    "temperature": "temperature",
+    "humidity": "humidity",
+    "speed": "mbps",        # the sensor's own speed test
+    "ping": "icmp_ms",      # measured by the manager's network sweep
+}
+UNITS = {"temperature": "°", "humidity": "%", "speed": "Mbps", "ping": "ms"}
 ZONE_NAMES = {
     "living": "Lounge", "kitchen": "Kitchen", "hall": "Hall", "entry": "Entry", "bed1": "Bedroom 1",
     "bed2": "Bedroom 2", "bed3": "Bedroom 3", "bath1": "Bathroom 1", "bath2": "Bathroom 2", "balcony": "Balcony",
@@ -17,6 +23,17 @@ ZONE_NAMES = {
 INDOOR = [zone for zone in ZONES if zone != "balcony"]
 HISTORY_SECONDS = 24 * 60 * 60
 HISTORY_SLOTS = 96      # 15 minutes each
+
+
+def reading_text(metric, value):
+    """The reading without its unit, e.g. "21.3"."""
+    decimal = metric == "temperature" or (metric != "humidity" and value < 9.95)
+    return "%.1f" % value if decimal else "%.0f" % value
+
+
+def _usable(metric, value):
+    # Displays report 0 Mbps until their first speed test.
+    return value is not None and not (metric == "speed" and value <= 0)
 
 
 def node_zone(node, places):
@@ -32,11 +49,16 @@ def zone_nodes(nodes, places, metric):
     zones = {}
     for node in nodes:
         zone = node_zone(node, places)
-        if zone and not node["stale"] and metric in node["latest"]:
+        if zone and not node["stale"] and _usable(metric, node["latest"].get(METRICS[metric])):
             zones.setdefault(zone, []).append(node)
     for zone, found in zones.items():
         zones[zone] = [n for n in found if n["group"] != STUB_GROUP] or found
     return zones
+
+
+def zone_maps(nodes, places):
+    """The METRICS that have a live reading in at least one indoor room."""
+    return [metric for metric in METRICS if any(zone in INDOOR for zone in zone_nodes(nodes, places, metric))]
 
 
 def _mean(values):
@@ -47,7 +69,9 @@ def _mean(values):
 def _history(nodes, metric, now):
     slots = [[] for _ in range(HISTORY_SLOTS)]
     for node in nodes:
-        for t, value in node["history"][metric]:
+        for t, value in node["history"][METRICS[metric]]:
+            if not _usable(metric, value):
+                continue
             slot = int((t - now + HISTORY_SECONDS) / HISTORY_SECONDS * HISTORY_SLOTS)
             if 0 <= slot <= HISTORY_SLOTS:
                 slots[min(slot, HISTORY_SLOTS - 1)].append(value)
@@ -58,7 +82,7 @@ def zone_readings(snapshot, places, metric, now=None):
     """(values, histories) by zone name: the current reading, and 96 15-minute means, oldest first."""
     now = time.time() if now is None else now
     zones = zone_nodes(snapshot["nodes"], places, metric)
-    return ({zone: _mean([n["latest"][metric] for n in nodes]) for zone, nodes in zones.items()},
+    return ({zone: _mean([n["latest"][METRICS[metric]] for n in nodes]) for zone, nodes in zones.items()},
             {zone: _history(nodes, metric, now) for zone, nodes in zones.items()})
 
 

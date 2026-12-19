@@ -56,6 +56,11 @@ RAMPS = {
                     [(255, 120, 0), (200, 200, 0), (0, 220, 60), (0, 160, 200), (0, 40, 255)]),
     "network":     (0.0, 100.0, "Mb",
                     [(255, 0, 0), (255, 90, 0), (255, 200, 0), (120, 230, 0), (0, 230, 40)]),
+    # Green is good: the fastest speed, and the shortest ping.
+    "speed":       (0.0, 20.0, "Mb",
+                    [(255, 0, 0), (255, 90, 0), (255, 200, 0), (120, 230, 0), (0, 230, 40)]),
+    "ping":        (0.0, 200.0, "ms",
+                    [(0, 230, 40), (120, 230, 0), (255, 200, 0), (255, 90, 0), (255, 0, 0)]),
 }
 
 WALL_COLOUR = (50, 50, 60)
@@ -119,6 +124,8 @@ def fmt(metric, value):
     if metric == "temperature":
         s = f"{value:.1f}"
         return s if _text_width(s) <= 14 else f"{value:.0f}"
+    if metric in ("speed", "ping") and value < 9.95:
+        return f"{value:.1f}"
     return f"{value:.0f}"
 
 

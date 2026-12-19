@@ -183,7 +183,7 @@ Each tile is available as a PNG for viewing and as BRG565 for the displays:
 | Ping: one node, with 24h ICMP trend | `/32x32/ping/<node>.png` | `/32x32/ping/<node>.brg565` |
 | Sensors, network or ping: one group's nodes | `/32x32/<env\|net\|ping>/group/<group>.png` | `/32x32/<env\|net\|ping>/group/<group>.brg565` |
 | External network: ISP speed, cloud latency, 24h WAN traffic | `/32x32/wan.png` | `/32x32/wan.brg565` |
-| Heat map of the flat | `/32x32/heatmap/<temperature\|humidity>.png` | `/32x32/heatmap/<temperature\|humidity>.brg565` |
+| Heat map of the flat | `/32x32/heatmap/<temperature\|humidity\|speed\|ping>.png` | `/32x32/heatmap/<temperature\|humidity\|speed\|ping>.brg565` |
 | Family presence: who is home and who is away | `/32x32/presence.png` | `/32x32/presence.brg565` |
 
 The calendar tile accepts `?date=dd/mm/yyyy` to preview any day, e.g. `/32x32/cal.png?date=25/12/2026`.
@@ -277,7 +277,7 @@ every node would look as if it had stopped answering. Without pongs there are no
 skipped too.
 
 ### Heat map
-The `heatmap/temperature` and `heatmap/humidity` tiles colour the flat's plan by room. On the 32x32 tile, under
+The `heatmap/temperature`, `heatmap/humidity`, `heatmap/speed` and `heatmap/ping` tiles colour the flat's plan by room. On the 32x32 tile, under
 the plan, are the colour scale, the lowest and highest indoor readings, and the indoor average over 24 hours.
 Adding a room, as in `heatmap/temperature/living`, draws that room brighter, marks it on the scale and graphs it
 instead. The rooms are `living`, `kitchen`, `hall`, `entry`, `bed1`, `bed2`, `bed3`, `bath1`, `bath2` and `balcony`.
@@ -287,9 +287,13 @@ instead. The rooms are `living`, `kitchen`, `hall`, `entry`, `bed1`, `bed2`, `be
   dark grey and left out of the lowest, highest and average. If it has a sensor, the web tile still writes its reading.
 - The full colour range is spread between the current lowest and highest indoor readings, so colours compare rooms
   now and don't stand for fixed temperatures.
-- The heat map isn't on the schedule: send it from the Displays page.
+- `speed` is each sensor's last speed test in Mbps, and `ping` its last ICMP round trip in ms, both measured by the
+  [network sweep](#network-sweep) every 10 minutes. Green is the best room and red the worst, which needn't mean it's
+  bad: look at the figures. A sensor that answered no pings, or hasn't done a speed test, has no reading, so its room is dark grey.
+- Temperature, humidity and speed are on the [schedule](#schedule), each skipped while no indoor room has a live reading
+  for it. Stub sensors count. Send `ping`, or any single room, from the Displays page.
 
-**Stub sensors** make up temperature and humidity for seven rooms, with a day of history, so the heat map can be
+**Stub sensors** make up temperature, humidity, network speed and ping for seven rooms, with a day of history, so the heat maps can be
 tried without hardware. Switch them on and off on the debug app's Sensors page, or set `STUB_SENSORS=1` to start
 with them on. They don't use MQTT, the network sweep skips them, and a real sensor in a room replaces the stub there.
 The `env` overview leaves them out; `env/group/stub` shows them.
@@ -474,10 +478,13 @@ across daylight saving changes; `blue` is true during the night window (20:00 to
 |---|---|
 | :00 | Calendar preset |
 | :01, :06 ... :56 | Forecast preset |
+| :02, :22, :32, :52 | Temperature heat map |
 | :03, :18, :33, :48 | Solar preset |
 | :04, :09 ... :59 | External network read from the UniFi gateway (if set up) |
 | :05, :10 ... :55 | Weather preset |
 | :07, :17 ... :57 | Network sweep |
+| :12, :42 | Wi-Fi speed heat map |
+| :13, :23, :43, :53 | Humidity heat map |
 | every minute | Clock offset; family presence check (if set up), which sends the tile if someone has come home |
 | every 30 seconds | DEFCON level (paused during the network sweep) |
 
@@ -495,6 +502,7 @@ side on a tablet or desktop. Pages update themselves, so one can be left open on
 | History (`/history`) | Temperature, humidity, Wi-Fi speed, internet speed tests and internet traffic over a day, week, month or year, from the [database](#sensor-history) |
 | Family (`/family`) | Who is home, since when, and their connected devices |
 | Internet (`/internet`) | Current speeds, last speed test, cloud latency, traffic by day and speed test history |
+| Schedule (`/schedule`) | What the displays show next, the display [schedule](#schedule), and when each kind of data is collected, with its last run and any failure |
 
 A display is listed once it has reported its sensor readings. Tiles go to `drjonea/display/cosmic`, or
 `drjonea/display/cosmic/<clientid>` for one display, and calendar tiles are sent with the clock overlay.

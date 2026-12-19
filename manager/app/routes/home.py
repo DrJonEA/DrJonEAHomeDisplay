@@ -4,7 +4,7 @@ import time
 
 from flask import Blueprint, abort, current_app, render_template, request
 
-from ..heatmap import INDOOR, METRICS
+from ..heatmap import zone_maps
 from ..panels import PANELS, WEB
 from ..tile_catalogue import tile_label, tile_sections
 from ..tile_data import TileNotFound
@@ -12,6 +12,7 @@ from .context import (
     age, calendar_day, clock_time, days_ahead, done, next_announcement, sensor_nodes, today,
 )
 from .presence import presence_context
+from .schedule import schedule_context
 from .wan import wan_context
 
 # Tiles for setting displays up rather than for everyday use.
@@ -95,14 +96,17 @@ def create_home_blueprint(mqtt_service):
 
     @bp.route("/rooms")
     def rooms():
-        rooms = _rooms()
-        return render_template("home/rooms.html", rooms=rooms, maps=[
-            "heatmap/" + metric for metric in METRICS
-            if any(r["zone"] in INDOOR and not r["stale"] and metric in r["latest"] for r in rooms)])
+        # From every sensor, as some only report a network speed.
+        maps = zone_maps(sensor_nodes()["nodes"], current_app.sensor_config.sensors())
+        return render_template("home/rooms.html", rooms=_rooms(), maps=["heatmap/" + metric for metric in maps])
 
     @bp.route("/family")
     def family():
         return render_template("home/family.html", **presence_context())
+
+    @bp.route("/schedule")
+    def schedule():
+        return render_template("home/schedule.html", **schedule_context())
 
     @bp.route("/internet")
     def internet():

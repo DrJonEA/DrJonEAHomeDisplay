@@ -2,6 +2,7 @@
 import re
 from io import BytesIO
 
+from ..heatmap import METRICS
 from ..images import convert_to_brg565
 from ..tile_data import TileNotFound
 
@@ -20,6 +21,13 @@ def encode_brg565(img):
 
 # What a display can be told to fetch: it adds the path to a URL as it stands.
 _SAFE_PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
+
+
+def heatmap_tiles(draw):
+    """The heat map entries for a panel's tiles, given its draw(data, metric, zone=None)."""
+    tiles = {"heatmap/" + m: lambda data, m=m: draw(data, m) for m in METRICS}
+    tiles.update({"heatmap/%s/<zone>" % m: lambda data, zone, m=m: draw(data, m, zone) for m in METRICS})
+    return tiles
 
 
 class Panel:

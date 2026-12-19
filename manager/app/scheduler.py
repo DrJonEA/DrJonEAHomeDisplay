@@ -89,6 +89,11 @@ class DataScheduler:
             return None, None, None
         return source.get()
 
+    def minutes(self, name):
+        """Minutes past the hour a source runs on, or None if it isn't registered."""
+        source = self._sources.get(name)
+        return source and source.schedule_minutes
+
     def refresh_now(self, name):
         source = self._sources.get(name)
         if source is not None:

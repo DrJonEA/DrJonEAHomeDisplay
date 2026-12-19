@@ -3,7 +3,7 @@ from PIL import Image
 
 from .. import flat_heatmap, images, presence_tiles, sensor_tiles, wan_tiles
 from ..heatmap import INDOOR
-from .base import Panel, encode_brg565, encode_png
+from .base import Panel, encode_brg565, encode_png, heatmap_tiles
 
 
 def _heatmap(data, metric, zone=None):
@@ -39,10 +39,7 @@ class CosmicUnicornPanel(Panel):
         "ping": lambda data: sensor_tiles.generate_ping_overview(data.sensors("ping")),
         "ping/group/<group>": lambda data, group: sensor_tiles.generate_ping_overview(data.sensors("ping", group)),
         "ping/<node>": lambda data, node: sensor_tiles.generate_ping_detail(data.sensor_node(node), node),
-        "heatmap/temperature": lambda data: _heatmap(data, "temperature"),
-        "heatmap/humidity": lambda data: _heatmap(data, "humidity"),
-        "heatmap/temperature/<zone>": lambda data, zone: _heatmap(data, "temperature", zone),
-        "heatmap/humidity/<zone>": lambda data, zone: _heatmap(data, "humidity", zone),
+        **heatmap_tiles(_heatmap),
         "wan": lambda data: wan_tiles.generate_wan_tile(data.wan()),
         "presence": lambda data: presence_tiles.generate_presence_tile(data.presence()),
         "pride": lambda data: images.generate_pride_image(),

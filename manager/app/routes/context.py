@@ -44,11 +44,21 @@ def next_run(now, minutes):
     return None
 
 
+def display_changes():
+    """{minute past the hour: tile} for the display schedule. Where two share a minute, the later one
+    in the list is sent last, so it's the one that stays."""
+    return {minute: tile for tile, minutes in current_app.announcements.items() for minute in minutes}
+
+
+def tile_ready(tile):
+    """False if the schedule would skip the tile now: a heat map with no readings."""
+    return not tile.startswith("heatmap/") or current_app.heatmap_ready(tile.partition("/")[2])
+
+
 def next_announcement():
     """(tile, epoch) of the next scheduled change to what the displays show."""
-    now = time.time()
-    due = [(next_run(now, minutes), tile) for tile, minutes in current_app.announcements.items()]
-    at, tile = min(due)
+    now, changes = time.time(), display_changes()
+    at, tile = min((next_run(now, [minute]), tile) for minute, tile in changes.items() if tile_ready(tile))
     return tile, at
 
 

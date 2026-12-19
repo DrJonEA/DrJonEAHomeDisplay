@@ -66,6 +66,39 @@ PRESETS = [
         },
     },
     {
+        "key": "heatmap_temperature",
+        "label": "TEMPERATURE MAP",
+        "topic": DISPLAY_TOPIC,
+        "payload": {
+            "layout": "layout2",
+            "widgets": [
+                {"type": "img", "data": "heatmap/temperature.brg565"},
+            ],
+        },
+    },
+    {
+        "key": "heatmap_humidity",
+        "label": "HUMIDITY MAP",
+        "topic": DISPLAY_TOPIC,
+        "payload": {
+            "layout": "layout2",
+            "widgets": [
+                {"type": "img", "data": "heatmap/humidity.brg565"},
+            ],
+        },
+    },
+    {
+        "key": "heatmap_speed",
+        "label": "WI-FI SPEED MAP",
+        "topic": DISPLAY_TOPIC,
+        "payload": {
+            "layout": "layout2",
+            "widgets": [
+                {"type": "img", "data": "heatmap/speed.brg565"},
+            ],
+        },
+    },
+    {
         "key": "network",
         "label": "NETWORK",
         "topic": DISPLAY_TOPIC,

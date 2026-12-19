@@ -6,7 +6,8 @@ LABELS = {
     "home": "Home", "weather": "Weather now", "forecast": "Forecast", "solar": "Sun and moon",
     "cal": "Calendar", "env": "Climate", "net": "Wi-Fi speed", "ping": "Ping", "wan": "Internet",
     "presence": "Who's home", "pride": "Pride",
-    "heatmap/temperature": "Temperature map", "heatmap/humidity": "Humidity map", "test": "Test pattern",
+    "heatmap/temperature": "Temperature map", "heatmap/humidity": "Humidity map",
+    "heatmap/speed": "Wi-Fi speed map", "heatmap/ping": "Ping map", "test": "Test pattern",
 }
 SECTIONS = {"<group>": "Sensor groups", "<node>": "Sensor nodes", "<zone>": "Heat map by room", "<day>": "Calendar ahead"}
 

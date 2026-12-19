@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 
 from ..flat_heatmap import MAP, MAP_H, NO_DATA_COLOUR, WALL, WALL_COLOUR, ZONE_LABEL, ZONES, ramp_colour
 from ..flat_heatmap import W as MAP_W
-from ..heatmap import HISTORY_SLOTS, INDOOR, indoor_span
+from ..heatmap import HISTORY_SLOTS, INDOOR, UNITS, indoor_span, reading_text
 from ..images import (
     CALENDAR_HEIGHT, MOON_DARK_COLOR, MOON_LIT_COLOR, MOON_PHASE_ILLUMINATION, SUN_COLOR,
     TILE_SIZE, TXT_MOON_COLOR, TXT_SUN_COLOR, _rise_set_fraction,
@@ -28,7 +28,7 @@ from ..sensor_tiles import (
 from ..tile_data import SENSOR_KINDS
 from ..wan_tiles import DOWN_COLOR, UP_COLOR
 from ..wan_tiles import _fmt_mbps as _fmt_wan_mbps
-from .base import Panel, encode_png
+from .base import Panel, encode_png, heatmap_tiles
 
 WIDTH, HEIGHT = 128, 64
 LABEL_COLOR = (130, 140, 160)
@@ -331,14 +331,14 @@ def draw_heatmap(data, metric, zone=None):
             elif number:
                 tile.rect(x * cell, y * cell, cell, cell, NO_DATA_COLOUR)
 
-    pattern = "%.1f" if metric == "temperature" else "%d%%"
+    unit = "" if metric == "temperature" else UNITS[metric].upper()
     shown = [v for z, v in values.items() if z in INDOOR]
     for y, label, end in ((0, "HIGH", 1), (18, "LOW", 0)):
         tile.text(WIDTH, y, label, LABEL_COLOR, align="right")
-        tile.text(WIDTH, y + 7, pattern % span[end], ramp_colour(metric, end, (0, 1)), align="right")
+        tile.text(WIDTH, y + 7, reading_text(metric, span[end]) + unit, ramp_colour(metric, end, (0, 1)), align="right")
     tile.text(WIDTH, 36, _shorten(ZONE_LABEL[ZONES[zone]].upper() if zone else "INDOOR", 30), LABEL_COLOR, align="right")
     current = values.get(zone) if zone else sum(shown) / len(shown)
-    tile.text(WIDTH, 43, "--" if current is None else pattern % current, TEXT_COLOR, align="right")
+    tile.text(WIDTH, 43, "--" if current is None else reading_text(metric, current) + unit, TEXT_COLOR, align="right")
 
     points = [(i * (WIDTH - 1) // (HISTORY_SLOTS - 1), v) for i, v in enumerate(history or []) if v is not None]
     if points:
@@ -484,10 +484,7 @@ class Hub75Panel128x64(Panel):
         "ping": lambda data: _overview("ping", data.sensors("ping"), _ping_values),
         "ping/group/<group>": lambda data, group: _overview("ping", data.sensors("ping", group), _ping_values),
         "ping/<node>": draw_ping_node,
-        "heatmap/temperature": lambda data: draw_heatmap(data, "temperature"),
-        "heatmap/humidity": lambda data: draw_heatmap(data, "humidity"),
-        "heatmap/temperature/<zone>": lambda data, zone: draw_heatmap(data, "temperature", zone),
-        "heatmap/humidity/<zone>": lambda data, zone: draw_heatmap(data, "humidity", zone),
+        **heatmap_tiles(draw_heatmap),
         "wan": draw_wan,
         "presence": draw_presence,
         "pride": draw_pride,

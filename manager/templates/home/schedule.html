@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Schedule{% endblock %}
+
+{% block content %}
+<div class="cards" id="schedule" data-live="30">
+  <section class="card">
+    <h2>Coming up</h2>
+    <ul class="rows">
+      {% for at, tile in upcoming %}<li><span>{{ clock_time(at) }}</span><span>{{ tile_label(tile) }}</span></li>
+      {% else %}<li>Nothing in the next {{ upcoming_minutes }} minutes</li>{% endfor %}
+    </ul>
+    <p class="note">The next {{ upcoming_minutes }} minutes, on every display.</p>
+  </section>
+
+  <section class="card double">
+    <h2>Display schedule</h2>
+    <div class="table-scroll"><table class="schedule">
+      <thead><tr><th>Panel</th><th>Minutes past the hour</th><th>An hour</th><th>Next</th></tr></thead>
+      <tbody>
+        {% for p in panels %}
+        <tr><td>{{ tile_label(p.tile) }}</td><td>{{ p.when }}</td><td>{{ p.count }}</td>
+          <td>{% if p.ready %}{{ clock_time(p.next) }}{% else %}<span class="warn">Skipped</span>{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% if panels | rejectattr('ready') | list %}<p class="note">Heat maps are skipped until a sensor placed in an indoor room has a reading for them.
+      <a href="{{ url_for('debug.locations') }}">Place sensors</a></p>{% endif %}
+    <h2>Also sent to displays</h2>
+    <ul class="rows">
+      {% if presence_enabled %}<li><span>Who's home</span><span>When someone arrives, for {{ arrival_seconds }} seconds</span></li>{% endif %}
+      <li><span>Clock offset and night colours</span><span>Every minute</span></li>
+      <li><span>DEFCON level</span><span>Every {{ '%g' % defcon_seconds }} seconds</span></li>
+    </ul>
+  </section>
+
+  <section class="card wide">
+    <h2>Data collection</h2>
+    <div class="table-scroll"><table class="schedule">
+      <thead><tr><th>Data</th><th>Collected</th><th>Last</th><th>Next</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for c in collections %}
+        <tr><td>{{ c.name }}<br /><span class="note">{{ c.what }}</span></td><td>{{ c.when }}</td>
+          <td>{{ clock_time(c.last) }}</td><td>{{ clock_time(c.next) }}</td><td{% if c.bad %} class="bad"{% endif %}>{{ c.status }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+</div>
+{% endblock %}
