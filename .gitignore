@@ -70,3 +70,5 @@ Testing/
 
 # Display Manager local config: family presence lists device MACs
 manager/presence.json
+# and where the sensors are
+manager/sensor_config.json

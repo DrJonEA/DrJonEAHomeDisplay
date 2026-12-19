@@ -14,6 +14,7 @@ class MqttService:
     def __init__(self, config, sensor_store=None):
         self.config = config
         self.sensor_store = sensor_store or SensorStore()
+        self.on_display_message = None  # fn(topic, payload text, received): display messages
         self._handlers = {}  # subscription -> fn(topic, payload_bytes)
         # Broker's answer to each subscription: "pending", "ok" or "refused". A refused one
         # (e.g. the account isn't authorised for it) otherwise looks like silence.
@@ -84,6 +85,8 @@ class MqttService:
 
         payload = msg.payload.decode(errors="replace")
         logging.info("MQTT message received on %s: %s", msg.topic, payload)
+        if self.on_display_message:
+            self.on_display_message(msg.topic, payload, received=True)
         self.last_message["topic"] = msg.topic
         self.last_message["payload"] = payload
         self.last_message["layout"] = None
@@ -102,8 +105,16 @@ class MqttService:
         self.last_message["version"] += 1
         self.message_event.set()
 
+    @property
+    def connected(self):
+        return self.client.is_connected()
+
     def publish(self, topic, payload):
-        self.client.publish(topic, payload)
+        """Send a message. Returns False if there's no connection to the broker to send it on."""
+        # Noted first, so it can't be overtaken by the broker's copy arriving on the MQTT thread.
+        if self.on_display_message and self.connected:
+            self.on_display_message(topic, payload, received=False)
+        return self.client.publish(topic, payload).rc == mqtt.MQTT_ERR_SUCCESS
 
     def run_forever(self):
         """Blocking loop; intended to be run on a background thread."""

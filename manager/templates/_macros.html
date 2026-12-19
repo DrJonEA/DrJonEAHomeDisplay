@@ -1,0 +1,42 @@
+{% macro icon(name) %}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{{ {
+  'home': '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>',
+  'displays': '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  'rooms': '<path d="M14 14V5a2 2 0 10-4 0v9a4 4 0 104 0z"/><path d="M12 9v8"/>',
+  'history': '<path d="M3 4v16h18"/><path d="M6 15l4-5 4 3 6-7"/>',
+  'family': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.8a3.5 3.5 0 010 6.4M18 14.3a6.5 6.5 0 013.5 5.7"/>',
+  'internet': '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>',
+  'panels': '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+  'network': '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  'messages': '<path d="M4 4h16v12H9l-5 4z"/>',
+  'settings': '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>',
+}[name] | safe }}</svg>
+{% endmacro %}
+
+{# A tile picture. The script swaps it for the server's reason if it can't be drawn. #}
+{% macro tile_image(panel, path, zoom=1) %}
+<img class="tile-image" loading="lazy" width="{{ (panel.width * zoom) | int }}" height="{{ (panel.height * zoom) | int }}"
+     src="{{ url_for('images.tile', panel=panel.name, tile=path, fmt='png', t=minute) }}" alt="{{ tile_label(path) }}" />
+{% endmacro %}
+
+{# The browser-sized picture of a tile, for the home app. The page decides how wide it is. #}
+{% macro web_image(path) %}
+<img class="tile-image smooth" loading="lazy" width="{{ web_panel.width }}" height="{{ web_panel.height }}"
+     src="{{ url_for('images.tile', panel=web_panel.name, tile=path, fmt='png', t=minute) }}" alt="{{ tile_label(path) }}" />
+{% endmacro %}
+
+{% macro reading(label, value, unit='', note='') %}
+<div class="reading">
+  <span class="label">{{ label }}</span>
+  <span class="value">{{ value }}{% if unit %}<small> {{ unit }}</small>{% endif %}</span>
+  {% if note %}<span class="note">{{ note }}</span>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro panel_tabs(panels, current, endpoint, arg) %}
+<nav class="segments" aria-label="Panel type">
+  {% for p in panels %}
+  <a href="{{ url_for(endpoint, **{arg: p.name}) }}"{% if p.name == current.name %} aria-current="page"{% endif %}>{{ p.title }} <small>{{ p.name }}</small></a>
+  {% endfor %}
+</nav>
+{% endmacro %}

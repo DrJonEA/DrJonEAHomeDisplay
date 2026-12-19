@@ -45,6 +45,20 @@ class Config:
     CALENDAR_IMAGE_DIR = os.environ.get(
         "CALENDAR_IMAGE_DIR", os.path.join(_MANAGER_DIR, "static", "img", "calendar")
     )
+    # Sensor names and positions, edited in the debug app (see app/sensor_config.py)
+    SENSOR_CONFIG_FILE = os.environ.get("SENSOR_CONFIG_FILE", os.path.join(_MANAGER_DIR, "sensor_config.json"))
+    # Sensor history in MariaDB (see app/history.py). Off unless the host and user are set.
+    DB_HOST = os.environ.get("DB_HOST")
+    DB_PORT = int(os.environ.get("DB_PORT", "3306"))
+    DB_USER = os.environ.get("DB_USER")
+    DB_PASSWD = os.environ.get("DB_PASSWD")
+    DB_NAME = os.environ.get("DB_NAME", "homedisplay")
+    HISTORY_DAYS = int(os.environ.get("HISTORY_DAYS", "365"))
+    # Made-up sensors for testing the heat map (see app/stub_sensors.py); also a switch in the debug app
+    STUB_SENSORS = os.environ.get("STUB_SENSORS", "").lower() in ("1", "true", "yes", "on")
+    # Made-up family and guests for testing the presence tile (see app/stub_presence.py); also in the debug app
+    STUB_PRESENCE = os.environ.get("STUB_PRESENCE", "").lower() in ("1", "true", "yes", "on")
+    DSPMGR_PORT = int(os.environ.get("DSPMGR_PORT", "5000"))
 
 
 def masked(value, keep=4):

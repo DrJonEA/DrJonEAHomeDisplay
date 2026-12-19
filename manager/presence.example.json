@@ -3,5 +3,8 @@
   "people": [
     {"name": "Jon", "letter": "J", "macs": ["aa:bb:cc:dd:ee:01"], "client_names": ["Jons-Phone"]},
     {"name": "Kevin", "letter": "K", "macs": ["aa:bb:cc:dd:ee:02"], "client_names": ["Kevins-Phone"]}
+  ],
+  "guests": [
+    {"name": "Joe", "letter": "JS", "macs": ["aa:bb:cc:dd:ee:03"], "client_names": ["Joes-Phone"]}
   ]
 }

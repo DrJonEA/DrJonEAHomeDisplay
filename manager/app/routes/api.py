@@ -1,7 +1,10 @@
-"""JSON/SSE API routes for the live dashboard (publish, latest, events, sensors, speedtest)."""
+"""JSON/SSE API routes (publish, latest, events, sensors, speedtest)."""
 import json
 
-from flask import Blueprint, Response, jsonify, redirect, request, stream_with_context, url_for
+from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
+
+from ..heatmap import node_zone
+from .context import done
 
 
 def create_api_blueprint(mqtt_service):
@@ -11,14 +14,15 @@ def create_api_blueprint(mqtt_service):
     def publish():
         topic = request.form.get("topic", mqtt_service.config.MQTT_TOPIC)
         payload = request.form.get("payload", "")
-        if payload:
-            mqtt_service.publish(topic, payload)
-        return redirect(url_for("pages.index"))
+        if not payload:
+            return done("Nothing to send: the payload is empty", "debug.messages", status=400)
+        if not mqtt_service.publish(topic, payload):
+            return done("Not connected to the MQTT broker", "debug.messages", status=503)
+        return done("Sent to %s" % topic, "debug.messages")
 
     @bp.route("/defcon")
     def defcon():
         """Current DEFCON level, the reasons for it, and when it was last sent."""
-        from flask import current_app
         return jsonify(current_app.defcon.snapshot())
 
     @bp.route("/speedtest", methods=["POST"])
@@ -34,12 +38,18 @@ def create_api_blueprint(mqtt_service):
 
     @bp.route("/sensors")
     def sensors():
-        """Cached sensor nodes with latest values and history (?since=<epoch secs> trims history)."""
+        """Cached sensor nodes with latest values and history (?since=<epoch secs> trims history),
+        and the name and heat map zone of each."""
         try:
             since = float(request.args.get("since", 0))
         except ValueError:
             since = 0.0
-        return jsonify(mqtt_service.sensor_store.snapshot(since=since))
+        snapshot = mqtt_service.sensor_store.snapshot(since=since)
+        places = current_app.sensor_config.sensors()
+        for node in snapshot["nodes"]:
+            node["name"] = places.get(node["id"], {}).get("name") or node["id"]
+            node["zone"] = node_zone(node, places)
+        return jsonify(snapshot)
 
     @bp.route("/latest")
     def latest():

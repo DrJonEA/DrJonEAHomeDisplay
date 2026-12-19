@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "_macros.html" import reading with context %}
+{% block title %}Internet{% endblock %}
+
+{% macro number(value, pattern='%.0f') %}{{ pattern % value if value is not none else '-' }}{% endmacro %}
+
+{% block content %}
+{% if not wan_enabled %}
+<p class="notice">Not set up. Set <code>UNIFI_API_KEY</code>, or <code>UNIFI_USER</code> and
+<code>UNIFI_PASSWD</code> (and <code>UNIFI_HOST</code> if the gateway isn't 192.168.1.1).</p>
+{% else %}
+<div id="internet" data-live="30">
+  {% if not wan %}
+  <p class="notice">{{ wan_error or 'Waiting for the first read from the gateway.' }}</p>
+  {% else %}
+  {% set last = wan.last_speedtest %}
+  <div class="cards">
+    <section class="card">
+      <h2>Now</h2>
+      <div class="readings">
+        {{ reading('Download', number(wan.now_down_mbps, '%.1f'), 'Mbps') }}
+        {{ reading('Upload', number(wan.now_up_mbps, '%.1f'), 'Mbps') }}
+        {{ reading('Latency', number(wan.latency_ms), 'ms') }}
+      </div>
+    </section>
+    <section class="card">
+      <h2>Last speed test</h2>
+      {% if last %}
+      <div class="readings">
+        {{ reading('Download', number(last.down_mbps), 'Mbps') }}
+        {{ reading('Upload', number(last.up_mbps), 'Mbps') }}
+        {{ reading('Ping', number(last.ping_ms), 'ms') }}
+      </div>
+      <p class="note">{{ wan_fmt_time(last.time) }}</p>
+      {% elif 'speed test history' in wan.failed %}<p class="note">Couldn't be read. See the message below.</p>
+      {% else %}<p class="note">None in the last 7 days. Turn on the gateway's scheduled speed test
+        (Settings &gt; Internet &gt; WAN) to build a history.</p>{% endif %}
+    </section>
+    <section class="card">
+      <h2>Connection</h2>
+      <ul class="rows">
+        <li><span>Provider</span><span>{{ wan.isp or '-' }}</span></li>
+        <li><span>Address</span><span>{{ wan.wan_ip or '-' }}</span></li>
+        <li><span>Up for</span><span>{{ fmt_duration(wan.uptime_s) }}</span></li>
+        <li><span>Drops</span><span>{{ number(wan.drops, '%d') }}</span></li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>Cloud latency</h2>
+      <ul class="rows">
+        {% for m in wan.monitors %}
+        <li><span>{{ m.target }}</span>{% if m.latency_ms is none %}<span class="bad">No reply</span>{% else %}<span>{{ '%.0f' % m.latency_ms }} ms</span>{% endif %}</li>
+        {% else %}<li class="note">No latency data</li>{% endfor %}
+      </ul>
+      {% if wan.monitor_source %}<p class="note">Measured by {{ wan.monitor_source }}</p>{% endif %}
+    </section>
+    <section class="card wide">
+      <h2>Traffic, last 24 hours</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Direction</th><th>Total</th><th>Average Mbps</th><th>Peak Mbps</th><th>Peak at</th></tr></thead>
+        <tbody>
+          {% for label, s in (('Download', wan_24h.down), ('Upload', wan_24h.up)) %}
+          <tr><td>{{ label }}</td>{% if s %}<td>{{ fmt_bytes(s.total_bytes) }}</td><td>{{ '%.2f' % s.avg_mbps }}</td><td>{{ '%.2f' % s.peak_mbps }}</td><td>{{ wan_fmt_time(s.peak_time) }}</td>{% else %}<td colspan="4">-</td>{% endif %}</tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    </section>
+    {% if wan_days %}
+    <section class="card wide">
+      <h2>Traffic by day</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Day</th><th>Download</th><th>Upload</th><th>Avg down Mbps</th><th>Avg up Mbps</th></tr></thead>
+        <tbody>
+          {% for d in wan_days %}
+          <tr><td>{{ wan_fmt_time(d.time, '%a %d %b') }}</td><td>{{ fmt_bytes(d.down_bytes) }}</td><td>{{ fmt_bytes(d.up_bytes) }}</td><td>{{ '%.2f' % d.down_mbps }}</td><td>{{ '%.2f' % d.up_mbps }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    </section>
+    {% endif %}
+    {% if wan_tests %}
+    <section class="card wide">
+      <h2>Speed tests, last 7 days</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>When</th><th>Download Mbps</th><th>Upload Mbps</th><th>Ping ms</th></tr></thead>
+        <tbody>
+          {% for t in wan_tests %}
+          <tr><td>{{ wan_fmt_time(t.time, '%a %d %b %H:%M') }}</td><td>{{ number(t.down_mbps) }}</td><td>{{ number(t.up_mbps) }}</td><td>{{ number(t.ping_ms) }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    </section>
+    {% endif %}
+  </div>
+  <p class="note">Updated {{ wan_fmt_time(wan_updated, '%H:%M') }}, next at {{ wan_fmt_time(wan_next, '%H:%M') }}.</p>
+  {% for note in wan.notes %}<p class="warn">{{ note }}</p>{% endfor %}
+  {% if wan_error %}<p class="bad">Last refresh failed: {{ wan_error }}</p>{% endif %}
+  {% endif %}
+</div>
+<form action="{{ url_for('wan.refresh') }}" method="post" data-action><button class="button">Refresh now</button></form>
+{% endif %}
+{% endblock %}

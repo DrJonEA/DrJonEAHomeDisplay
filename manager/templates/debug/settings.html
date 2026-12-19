@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+
+{% block content %}
+<p class="note">Settings come from the manager's environment. To change one, set its variable and restart the manager.</p>
+<div class="cards">
+  {% for title, rows in settings %}
+  <section class="card">
+    <h2>{{ title }}</h2>
+    <ul class="rows">
+      {% for label, value, variable in rows %}<li><span>{{ label }}<br /><code class="note">{{ variable }}</code></span><span>{{ value }}</span></li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+  <section class="card wide" id="schedule" data-live="60">
+    <h2>Display schedule</h2>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Next</th><th>Tile</th><th>Minutes past the hour</th></tr></thead>
+      <tbody>{% for at, tile, minutes in announcements %}<tr><td>{{ clock_time(at) }}</td><td>{{ tile_label(tile) }}</td><td>{{ minutes | join(', ') }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="card wide">
+    <h2>Calendar themes</h2>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Day</th><th>Theme</th><th>Set</th><th>Rule</th><th>Picture</th><th>Outranked</th></tr></thead>
+      <tbody>
+        {% for c in calendar %}
+        <tr><td>{{ c.date.strftime('%a %d %b') }}</td>
+          {% if c.error %}<td colspan="5" class="bad">{{ c.error }}</td>{% else %}
+          <td>{{ c.title }}</td><td>{{ c.collection or '-' }}</td><td>{{ c.rule }}</td><td>{{ c.image or 'plain' }}</td>
+          <td>{% for title, rule in c.others %}{{ title }} ({{ rule }}){{ ', ' if not loop.last }}{% else %}-{% endfor %}</td>{% endif %}</tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+</div>
+{% endblock %}

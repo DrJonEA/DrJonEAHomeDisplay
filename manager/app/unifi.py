@@ -8,12 +8,20 @@ Polled by the scheduler (see create_app). fetch_wan() collects:
   - Cloud latency: the gateway's own internet monitors (Google, Microsoft, ...) when they can be
     found in the API, otherwise pinged locally with icmplib.
 
+UniFi Network 11 moved its history to a new statistics API and leaves the stat/report ones above
+empty (they still answer "ok"). So whenever a report is empty, the new API is tried:
+  - v2/api/site/<site>/speedtest
+  - v2/api/stats/recent/series, schema wanBySite, whose history starts at the upgrade. It refuses
+    (HTTP 403) accounts with the View Only role.
+
 Uses the UniFi Network API on UniFi OS (https://<host>/proxy/network/api/...); see
 exp/Unifi/unifiStats.py for a standalone version.
 """
 import logging
 import statistics
 import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import requests
 import urllib3
@@ -43,6 +51,10 @@ def target_label(target):
             return label
     # Plain IPs (e.g. 8.8.8.8) get their first digit, which the tile font has.
     return t[0] if t[:1].isdigit() else "?"
+
+
+class NotFound(RuntimeError):
+    """The gateway has no such API path (e.g. a version before UniFi Network 11)."""
 
 
 class UniFiClient:
@@ -76,19 +88,34 @@ class UniFiClient:
         self._logged_in = True
 
     def call(self, method, path, body=None):
+        data = self._request(method, "%s/proxy/network/api/s/%s/%s" % (self.base, self.site, path), path, body)
+        rc = data.get("meta", {}).get("rc")
+        if rc not in (None, "ok"):
+            raise RuntimeError("UniFi %s returned rc=%s" % (path, rc))
+        return data.get("data", [])
+
+    def call_v2(self, path):
+        """GET from the newer API. Raises NotFound if this version of UniFi Network doesn't have it."""
+        return self._request("GET", "%s/proxy/network/v2/api/%s" % (self.base, path), path.partition("?")[0])
+
+    def _request(self, method, url, path, body=None):
         if not self._logged_in:
             self._login()
-        url = "%s/proxy/network/api/s/%s/%s" % (self.base, self.site, path)
         for attempt in range(1, JSON_RETRIES + 1):
             resp = self.session.request(method, url, json=body, timeout=15)
             if resp.status_code == 401 and not self.api_key:
                 self._login()  # session expired
                 resp = self.session.request(method, url, json=body, timeout=15)
+            if resp.status_code == 404:
+                raise NotFound("UniFi HTTP 404 on %s" % path)
+            if resp.status_code == 403:
+                raise RuntimeError("the UniFi account isn't allowed to read %s (HTTP 403). UniFi Network 11 needs "
+                                   "the Full Admin role for this, not View Only; restart the manager after "
+                                   "changing it" % path)
             if resp.status_code != 200:
                 raise RuntimeError("UniFi HTTP %d on %s" % (resp.status_code, path))
             try:
-                data = resp.json()
-                break
+                return resp.json()
             except ValueError as exc:
                 detail = "%s (%d bytes, Content-Length %s)" % (
                     exc, len(resp.content), resp.headers.get("Content-Length", "-"))
@@ -97,14 +124,59 @@ class UniFiClient:
                 logging.warning("UniFi bad JSON from %s (attempt %d/%d): %s; retrying",
                                 path, attempt, JSON_RETRIES, detail)
                 time.sleep(0.5 * attempt)
-        rc = data.get("meta", {}).get("rc")
-        if rc not in (None, "ok"):
-            raise RuntimeError("UniFi %s returned rc=%s" % (path, rc))
-        return data.get("data", [])
 
     def report(self, name, attrs, start, end):
         return self.call("POST", "stat/report/%s" % name,
                          {"attrs": attrs + ["time"], "start": int(start * 1000), "end": int(end * 1000)})
+
+
+def _speedtests_v2(client, start):
+    """Speed tests since `start` from UniFi Network 11, which returns its whole history."""
+    try:
+        data = client.call_v2("site/%s/speedtest" % client.site)
+    except NotFound:
+        return []       # an older version, so there really were no tests
+    if isinstance(data, list) and data and isinstance(data[0], dict) and "data" in data[0]:
+        data = data[0]
+    rows = data.get("data") if isinstance(data, dict) else data
+    return [{"time": r["time"] / 1000, "down_mbps": r.get("download_mbps"), "up_mbps": r.get("upload_mbps"),
+             "ping_ms": r.get("latency_ms")} for r in rows or [] if r.get("time", 0) / 1000 >= start]
+
+
+def _wan_series_v2(client, period, now):
+    """[(time, seconds, bytes down, bytes up)] from UniFi Network 11. The period sets the bucket size:
+    DAY gives 5 minutes, WEEK an hour."""
+    try:
+        rows = client.call_v2("stats/recent/series?schema=wanBySite&period=%s&end=%d" % (period, now * 1000))
+    except NotFound:
+        return []
+    if len(rows) > 1:   # one per site
+        site_id = (client.call("GET", "self") or [{}])[0].get("site_id")
+        rows = [r for r in rows if r.get("siteId") == site_id]
+        if not rows:
+            raise RuntimeError("can't tell which of the gateway's sites is %s" % client.site)
+    return [(p["timestamp"] / 1000, p.get("duration", 0) / 1000 or (300 if period == "DAY" else 3600),
+             p.get("rxBytes") or 0, p.get("txBytes") or 0)
+            for r in rows for p in r.get("series") or [] if "rxBytes" in p or "txBytes" in p]
+
+
+def _traffic_row(start, seconds, down, up):
+    return {"time": start, "seconds": seconds, "down_bytes": down, "up_bytes": up,
+            "down_mbps": down * 8 / seconds / 1e6, "up_mbps": up * 8 / seconds / 1e6}
+
+
+def _daily_v2(client, now, tz):
+    """Whole local days (and today so far) within the last week, added up from hourly buckets."""
+    first = datetime.fromtimestamp(now, tz).date() - timedelta(days=6)
+    days = {}
+    for start, _, down, up in _wan_series_v2(client, "WEEK", now):
+        day = datetime.fromtimestamp(start, tz).date()
+        if day >= first:
+            total = days.setdefault(day, [0, 0])
+            total[0] += down
+            total[1] += up
+    return [_traffic_row(datetime(d.year, d.month, d.day, tzinfo=tz).timestamp(), 86400, *total)
+            for d, total in days.items()]
 
 
 def _find_monitors(obj):
@@ -158,8 +230,9 @@ def _local_pings(targets):
     return results
 
 
-def fetch_wan(client, ping_targets, now=None):
-    """Collect the external network view. Raises if the gateway can't be read at all."""
+def fetch_wan(client, ping_targets, now=None, tz=ZoneInfo("UTC")):
+    """Collect the external network view. Raises if the gateway can't be read at all.
+    `tz`: where days start and end."""
     now = time.time() if now is None else now
     health_list = client.call("GET", "stat/health")
     health = {h.get("subsystem"): h for h in health_list}
@@ -182,6 +255,7 @@ def fetch_wan(client, ping_targets, now=None):
         "monitors": [],
         "monitor_source": None,
         "notes": [],
+        "failed": [],   # what the notes are about
     }
 
     def attempt(label, fn):
@@ -189,27 +263,27 @@ def fetch_wan(client, ping_targets, now=None):
             fn()
         except Exception as exc:  # keep whatever else we got
             logging.warning("UniFi %s failed: %s", label, exc)
+            result["failed"].append(label)
             result["notes"].append("%s failed: %s" % (label, exc))
 
     def speedtests():
         rows = client.report("archive.speedtest", ["xput_download", "xput_upload", "latency"],
                              now - SPEEDTEST_DAYS * 86400, now)
-        result["speedtests"] = sorted(
-            ({"time": r["time"] / 1000, "down_mbps": r.get("xput_download"),
-              "up_mbps": r.get("xput_upload"), "ping_ms": r.get("latency")} for r in rows if "time" in r),
-            key=lambda r: r["time"])
+        tests = [{"time": r["time"] / 1000, "down_mbps": r.get("xput_download"),
+                  "up_mbps": r.get("xput_upload"), "ping_ms": r.get("latency")} for r in rows if "time" in r]
+        result["speedtests"] = sorted(tests or _speedtests_v2(client, now - SPEEDTEST_DAYS * 86400),
+                                      key=lambda r: r["time"])
 
     def throughput():
         for key, report, seconds, span in (("throughput_5min", "5minutes.site", 300, 86400),
                                            ("throughput_daily", "daily.site", 86400, 7 * 86400)):
             rows = client.report(report, ["wan-rx_bytes", "wan-tx_bytes"], now - span, now)
-            result[key] = sorted(
-                ({"time": r["time"] / 1000,
-                  "down_bytes": r.get("wan-rx_bytes", 0), "up_bytes": r.get("wan-tx_bytes", 0),
-                  "down_mbps": r.get("wan-rx_bytes", 0) * 8 / seconds / 1e6,
-                  "up_mbps": r.get("wan-tx_bytes", 0) * 8 / seconds / 1e6}
-                 for r in rows if "time" in r and ("wan-rx_bytes" in r or "wan-tx_bytes" in r)),
-                key=lambda r: r["time"])
+            traffic = [_traffic_row(r["time"] / 1000, seconds, r.get("wan-rx_bytes", 0), r.get("wan-tx_bytes", 0))
+                       for r in rows if "time" in r and ("wan-rx_bytes" in r or "wan-tx_bytes" in r)]
+            if not traffic:
+                traffic = (_daily_v2(client, now, tz) if key == "throughput_daily" else
+                           [_traffic_row(*point) for point in _wan_series_v2(client, "DAY", now)])
+            result[key] = sorted(traffic, key=lambda r: r["time"])
 
     def monitors():
         found = _find_monitors(health_list)

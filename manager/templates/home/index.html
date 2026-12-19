@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "_macros.html" import web_image, reading with context %}
+{% block title %}Home{% endblock %}
+
+{% block content %}
+<div class="cards" id="overview" data-live="20">
+  <section class="card wide">
+    <h2><a href="{{ url_for('home.displays') }}">On the displays</a></h2>
+    {% if displays %}
+    <div class="display-row">
+      {% for d in displays %}
+      <a class="display{{ ' stale' if d.stale }}" href="{{ url_for('home.displays', panel=d.panel.name, display=d.id) }}">
+        {% if d.showing and d.showing.tile %}{{ web_image(d.showing.tile) }}{% else %}<span class="tile-blank"></span>{% endif %}
+        <strong>{{ d.name }}</strong>
+        <span class="note">{% if d.stale %}Offline for {{ age(d.last_seen) }}{% elif not d.showing %}Nothing sent yet{% else %}{{ tile_label(d.showing.tile) if d.showing.tile else 'Clock' }}{% endif %}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="note">No displays have reported yet. They appear here within a minute or so of connecting.</p>
+    {% endif %}
+    <p class="note">Next scheduled: {{ tile_label(next_tile[0]) }} at {{ clock_time(next_tile[1]) }}</p>
+  </section>
+
+  <section class="card">
+    <h2>DEFCON</h2>
+    <div class="defcon">
+      <span class="defcon-level defcon-{{ defcon.level or 'none' }}">{{ defcon.level or '-' }}</span>
+      <ul class="plain">
+        {% for r in defcon.reasons %}<li{% if r.effect == 'none' %} class="note"{% endif %}>{{ r.text }}</li>
+        {% else %}<li>{{ 'All clear' if defcon.level else 'Not checked yet' }}</li>{% endfor %}
+      </ul>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Weather</h2>
+    {% if weather or forecast %}
+    <div class="readings">
+      {% if weather %}{{ reading('Now', '%.1f' % weather.temperature, '°C', weather.text) }}{% endif %}
+      {% if forecast %}
+      {{ reading('High / low', '%.0f / %.0f' % (forecast.temperature, forecast.tempMin), '°C', forecast.text) }}
+      {{ reading('Rain', forecast.precProb, '%') }}
+      {{ reading('Daylight', (forecast.sunrise_hhmm or '-') ~ ' to ' ~ (forecast.sunset_hhmm or '-')) }}
+      {% endif %}
+    </div>
+    {% else %}<p class="note">Waiting for the weather service.</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2><a href="{{ url_for('home.family') }}">Family</a></h2>
+    {% if presence %}
+    <ul class="people">
+      {% for p in presence.people + (presence.guests | selectattr('home') | list) %}
+      <li><span class="avatar{{ ' at-home' if p.home }}">{{ p.letter }}</span>{{ p.name }}
+        <span class="note">{{ 'Guest' if p.guest else 'Home' if p.home else ('Unknown' if p.home is none else 'Away') }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="note">{{ 'Waiting for the gateway.' if presence_enabled else 'Not set up.' }}</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2><a href="{{ url_for('home.rooms') }}">Rooms</a></h2>
+    {% if rooms %}
+    <ul class="rows">
+      {% for r in rooms %}
+      <li class="{{ 'stale' if r.stale }}"><span>{{ r.name }}</span>
+        <span>{{ '%.1f°C' % r.latest.temperature if r.latest.temperature is defined else '-' }}
+          {% if r.latest.humidity is defined %}<small class="note">{{ '%.0f%%' % r.latest.humidity }}</small>{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="note">No sensors have reported yet.</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2><a href="{{ url_for('home.internet') }}">Internet</a></h2>
+    {% if wan %}
+    <div class="readings">
+      {{ reading('Latency', wan.latency_ms if wan.latency_ms is not none else '-', 'ms') }}
+      {{ reading('Down now', '%.1f' % wan.now_down_mbps if wan.now_down_mbps is not none else '-', 'Mbps') }}
+      {{ reading('Up now', '%.1f' % wan.now_up_mbps if wan.now_up_mbps is not none else '-', 'Mbps') }}
+    </div>
+    {% else %}<p class="note">{{ (wan_error or 'Waiting for the gateway.') if wan_enabled else 'Not set up.' }}</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Today</h2>
+    <p class="headline">{{ calendar.date.strftime('%A') }} {{ calendar.date.day }} {{ calendar.date.strftime('%B') }}</p>
+    {% if calendar.error %}<p class="bad">{{ calendar.error }}</p>{% else %}
+    <p>{{ calendar.title }}</p>
+    {% if calendar.others %}<p class="note">Also {% for title, _ in calendar.others %}{{ title }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

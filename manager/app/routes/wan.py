@@ -1,12 +1,12 @@
-"""External network (UniFi gateway) routes: JSON, manual refresh, and dashboard panel context."""
+"""External network (UniFi gateway) routes: JSON, manual refresh, and page context."""
 import statistics
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, current_app, jsonify, redirect, url_for
+from flask import Blueprint, current_app, jsonify
 
-from .network import next_run
+from .context import done, next_run
 
 
 def _summary(rows, key_bytes, key_mbps):
@@ -37,7 +37,7 @@ def fmt_duration(seconds):
 
 
 def wan_context():
-    """Template variables for the External Network panel."""
+    """Template variables for the Internet page."""
     app = current_app
     tz = ZoneInfo(app.mqtt_service.config.DISPLAY_TIMEZONE)
 
@@ -72,8 +72,10 @@ def create_wan_blueprint():
 
     @bp.route("/wan/refresh", methods=["POST"])
     def refresh():
-        if current_app.wan_enabled:
-            current_app.scheduler.refresh_now("wan")
-        return redirect(url_for("pages.index", _anchor="wan"))
+        if not current_app.wan_enabled:
+            return done("Internet status isn't set up", "home.internet", status=503)
+        current_app.scheduler.refresh_now("wan")
+        error = current_app.scheduler.get("wan")[2]
+        return done(error or "Updated", "home.internet", status=502 if error else 200)
 
     return bp

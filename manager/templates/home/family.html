@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Family{% endblock %}
+
+{% block content %}
+{% if not presence_enabled %}
+<div class="notice">
+  <p>Not set up: {{ presence_setup_error }}.</p>
+  {% if 'UniFi' in presence_setup_error %}
+  <p>Set these in the environment the manager runs in, not just your shell, then restart it.</p>
+  {% else %}
+  <p>Copy <code>manager/presence.example.json</code> to <code>manager/presence.json</code> and list each
+  person's phone MAC address or UniFi client name.</p>
+  {% endif %}
+</div>
+{% else %}
+<div id="family" data-live="20">
+  {% if presence %}
+  {% if presence.stub %}<p class="warn">Made-up people, switched on in the debug app.</p>{% endif %}
+  <div class="cards">
+    {% for p in presence.people + (presence.guests | selectattr('home') | list) %}
+    <section class="card">
+      <h2 class="person"><span class="avatar{{ ' at-home' if p.home }}">{{ p.letter }}</span>{{ p.name }}{% if p.guest %} <small class="note">guest</small>{% endif %}</h2>
+      <p class="headline">{{ 'Home' if p.home else ('Unknown' if p.home is none else 'Away') }} <small class="note">since {{ p.since_text }}</small></p>
+      <p class="note">Last seen {{ p.seen_text }}</p>
+      {% if not p.configured %}<p class="bad">No devices configured</p>{% endif %}
+      {% if p.devices %}
+      <ul class="rows">
+        {% for d in p.devices %}
+        <li><span>{{ d.name }}</span><span class="note">{{ d.network or '-' }}{% if d.signal is not none %}, {{ d.signal }} dBm{% endif %}<br />{{ d.ip or '-' }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+  <p class="note">Updated {{ presence_updated }}. Someone counts as away after {{ '%.0f' % presence.grace_minutes }} minutes unseen.
+    {% if presence_arrival %}Last arrival: {{ presence_arrival }}.{% endif %}</p>
+  {% else %}
+  <p class="notice">{{ presence_error or 'Waiting for the first read from the gateway.' }}</p>
+  {% endif %}
+  {% if presence and presence_error %}<p class="bad">Last refresh failed: {{ presence_error }}</p>{% endif %}
+</div>
+<form action="{{ url_for('presence.refresh') }}" method="post" data-action><button class="button">Refresh now</button></form>
+{% endif %}
+{% endblock %}

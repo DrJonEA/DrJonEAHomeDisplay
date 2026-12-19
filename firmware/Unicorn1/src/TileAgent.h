@@ -17,10 +17,15 @@
 
 #define REQ_BUFFER 512
 #define REQ_COUNT 5
-#define REQ_JSON_POOL 12
+#define REQ_JSON_POOL 16
 #define IMG_BUFFER 2500
 
-#define TILE_TIME_MS 10000
+// Time between sensor reports, counted from the last message received
+#define SENSOR_TIME_MS 10000
+
+// How long an image tile shows, unless the message has a "duration" in seconds
+#define TILE_TIME_S 10
+#define TILE_TIME_MAX_S 3600
 
 class TileAgent : public Agent {
 public:
@@ -66,6 +71,11 @@ private:
 	MQTTInterface *pInterface = NULL;
 
 	char *pPubTopic = NULL;
+
+	// The image tile on show: when it started and how long it stays
+	bool xTileShown = false;
+	uint32_t xTileStart = 0;
+	uint32_t xTileTimeMS = TILE_TIME_S * 1000;
 
 };
 

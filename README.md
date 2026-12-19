@@ -121,7 +121,7 @@ Each display also answers TwinThing pings from *lib/twinThingPico1-2W*. It liste
 
 ## Server: Display Manager
 The Display Manager (*manager/*) is a Flask app that generates the 32x32 tiles the displays download,
-publishes display commands and clock data over MQTT, and serves a web dashboard.
+publishes display commands and clock data over MQTT, and serves two web apps: one for the household and one for debugging.
 
 ![Data sources: local time, time zone, weather now, forecast, solar and lunar](images/data-sources.jpg)
 
@@ -146,6 +146,12 @@ It listens on port 5000. Configuration is by environment variable:
 | `UNIFI_API_KEY`, or `UNIFI_USER` and `UNIFI_PASSWD` | UniFi gateway login for the external network view; leave unset to disable it | |
 | `UNIFI_HOST`, `UNIFI_SITE` | UniFi gateway address and site | `192.168.1.1`, `default` |
 | `UNIFI_CA_FILE` | CA bundle for the gateway's certificate (TLS isn't verified without it) | |
+| `SENSOR_CONFIG_FILE` | Sensor names and locations, saved by the debug app. Must be in a folder the manager can write to | `manager/sensor_config.json` |
+| `DB_HOST`, `DB_PORT` | MariaDB server for [sensor history](#sensor-history); leave the host unset to turn it off | port 3306 |
+| `DB_USER`, `DB_PASSWD`, `DB_NAME` | Its login and database | `homedisplay` for the database |
+| `HISTORY_DAYS` | How long sensor history is kept | `365` |
+| `STUB_SENSORS` | `1` to start with made-up sensors, for testing the heat map | off |
+| `STUB_PRESENCE` | `1` to start with made-up family and guests, for testing the presence tile | off |
 | `PRESENCE_FILE` | People and their devices for family presence (needs the UniFi settings) | `manager/presence.json` |
 | `DEFCON_INTERVAL_SECONDS` | How often the DEFCON level is sent to the displays | `30` |
 | `DEFCON_MIN_LEVEL` | Lowest level the manager will set | `2` |
@@ -177,11 +183,32 @@ Each tile is available as a PNG for viewing and as BRG565 for the displays:
 | Ping: one node, with 24h ICMP trend | `/32x32/ping/<node>.png` | `/32x32/ping/<node>.brg565` |
 | Sensors, network or ping: one group's nodes | `/32x32/<env\|net\|ping>/group/<group>.png` | `/32x32/<env\|net\|ping>/group/<group>.brg565` |
 | External network: ISP speed, cloud latency, 24h WAN traffic | `/32x32/wan.png` | `/32x32/wan.brg565` |
+| Heat map of the flat | `/32x32/heatmap/<temperature\|humidity>.png` | `/32x32/heatmap/<temperature\|humidity>.brg565` |
 | Family presence: who is home and who is away | `/32x32/presence.png` | `/32x32/presence.brg565` |
 
 The calendar tile accepts `?date=dd/mm/yyyy` to preview any day, e.g. `/32x32/cal.png?date=25/12/2026`.
 `/32x32/cal/<yyyy-mm-dd>.png` and `.brg565` give a specific day as a plain path, which is what a display
 command uses, e.g. `{"type": "img", "data": "cal/2026-12-25.brg565"}`.
+
+### Panels
+Each type of display is a *panel*, with its own URL prefix and tiles drawn for its shape:
+
+| Panel | Prefix | Formats |
+|---|---|---|
+| Cosmic Unicorn | `/32x32/` | `.png`, `.brg565` |
+| HUB75 matrix, 128x64 | `/128x64/` | `.png` (the display format is still to be decided) |
+| Web browsers, 640x400 | `/web/` | `.png` |
+
+The 128x64 panel has every tile in the table above under the same names, e.g. `/128x64/weather.png`
+or `/128x64/env/<node>.png`. `/debug/panels/128x64` shows all of them.
+The `web` panel isn't a display: it draws the same tiles, apart from `test`, with smooth text for the Home app.
+The `test` tile is for bringing up new hardware: a frame, a colour in each corner and brightness ramps.
+
+To add a panel, subclass `Panel` in a new module in *manager/app/panels/*, giving its name, size, formats
+and a function to draw each tile, then list it in *manager/app/panels/\_\_init\_\_.py*. The data comes from
+`TileData` (*manager/app/tile_data.py*), so a panel only does the drawing. The routes and test page follow.
+To add a format, write an encoder (see *manager/app/panels/base.py*) and add it to the panel's `encoders`.
+To let the web app switch its displays, set the panel's `group` (its MQTT topic group) and `display_format`.
 
 ### Sensor nodes
 Nodes publish readings to `drjonea/sensor/<group>/<node>` as JSON, for example
@@ -239,15 +266,86 @@ don't skew the figures) the manager measures each live sensor node in three stag
    stand-alone sensors report right after their test. Otherwise only a report from 2 seconds after the
    command counts, because an earlier one may already have been on its way.
 
-You can also start a sweep from the dashboard (see [Web dashboard](#web-dashboard)), or with
+You can also start a sweep from the debug app (see [Web apps](#web-apps)), or with
 `curl -X POST -d stages=speed http://<server>:5000/network-sweep/run` (`stages` is `all`, `speed` or
 `ping`; add `-d group=sensor` or `-d node=<node>` to test one group or one node). The pings run first, while the network is quiet. The sweep runs on its own thread, so it doesn't delay
 the other scheduled jobs, and a sweep that is still running when the next slot comes round is skipped.
 The manager's MQTT account needs permission to publish to `GRP/display/TPC/PING` and the display
 topics, and to subscribe to `TNG/+/TPC/PONG`. If the broker refuses the pong subscription, the manager
-logs an error, skips the MQTT ping stage, and shows a note in the Network Tests panel. Without that check,
+logs an error, skips the MQTT ping stage, and shows a note on the debug app's Network page. Without that check,
 every node would look as if it had stopped answering. Without pongs there are no IP addresses, so ICMP is
 skipped too.
+
+### Heat map
+The `heatmap/temperature` and `heatmap/humidity` tiles colour the flat's plan by room. On the 32x32 tile, under
+the plan, are the colour scale, the lowest and highest indoor readings, and the indoor average over 24 hours.
+Adding a room, as in `heatmap/temperature/living`, draws that room brighter, marks it on the scale and graphs it
+instead. The rooms are `living`, `kitchen`, `hall`, `entry`, `bed1`, `bed2`, `bed3`, `bath1`, `bath2` and `balcony`.
+
+- The plan, colours and 32x32 drawing are in *manager/app/flat_heatmap.py*. Rooms take the mean of their live sensors.
+- A room with no live sensor is dark grey and doesn't affect the colours. The balcony, being outdoors, is always
+  dark grey and left out of the lowest, highest and average. If it has a sensor, the web tile still writes its reading.
+- The full colour range is spread between the current lowest and highest indoor readings, so colours compare rooms
+  now and don't stand for fixed temperatures.
+- The heat map isn't on the schedule: send it from the Displays page.
+
+**Stub sensors** make up temperature and humidity for seven rooms, with a day of history, so the heat map can be
+tried without hardware. Switch them on and off on the debug app's Sensors page, or set `STUB_SENSORS=1` to start
+with them on. They don't use MQTT, the network sweep skips them, and a real sensor in a room replaces the stub there.
+The `env` overview leaves them out; `env/group/stub` shows them.
+
+### Sensor history
+With a MariaDB 10 server set up, the manager saves each sensor's temperature, humidity and Wi-Fi speed every 10
+minutes and keeps them for a year (`HISTORY_DAYS`). The History page charts them, one chart per sensor on a shared
+scale, with a CSV download. With UniFi set up too, it also saves and charts the internet speed tests and traffic.
+
+**Setting up.** Allow TCP connections to the server (on a Synology NAS, that's a setting in the MariaDB 10 package,
+which also shows its port). As an administrator, for example in phpMyAdmin, create the database and a user for the
+manager. Replace the password, and put the manager's IP address in place of `192.168.1.%` if it's fixed:
+
+```sql
+CREATE DATABASE homedisplay CHARACTER SET utf8mb4;
+CREATE USER 'homedisplay'@'192.168.1.%' IDENTIFIED BY 'choose-a-password';
+GRANT CREATE, SELECT, INSERT, UPDATE, DELETE ON homedisplay.* TO 'homedisplay'@'192.168.1.%';
+```
+
+Then run `pip install -r requirements.txt`, set `DB_HOST`, `DB_USER` and `DB_PASSWD`, and check it all works with
+`python tools/check_history_db.py` before restarting the manager, which creates its own tables.
+
+**What's saved.** One row in `sensor_history` per sensor for each 10 minutes it reported in, timed at the start in UTC:
+
+| Columns | Value |
+|---|---|
+| `temperature`, `humidity` | Average, with the lowest and highest in `_min` and `_max` |
+| `mbps` | The last value. Sensors repeat their latest speed test in every report, so an average would mix in the test before |
+
+A reading the sensor didn't send is `NULL`. Stub sensors aren't saved. If the server can't be reached, readings are
+saved once it's back, as long as that's within the 24 hours the manager holds in memory. Restarting the manager loses
+the 10 minutes in progress, and anything still waiting to be saved.
+
+**Internet.** These come from the gateway reads described under [External network](#external-network):
+
+| Table | One row per | Columns |
+|---|---|---|
+| `internet_speedtest` | Speed test | `tested_at`, `down_mbps`, `up_mbps`, `ping_ms` |
+| `internet_traffic` | 10 minutes | `slot_start`, `seconds` (how much of it the gateway reported, normally 600), `down_bytes`, `up_bytes`, and the highest 5-minute rates `down_mbps_max`, `up_mbps_max` |
+
+The gateway is asked for the last 7 days of tests and 24 hours of traffic each time, so history starts with those, and
+gaps shorter than that fill themselves in, including after a restart. A 10-minute traffic row appears 10 to 20 minutes after it ends.
+
+**Size.** A year is 52,560 rows per sensor. Each takes about 55 bytes (28 of readings, 7 of key, the rest InnoDB's
+overhead), and InnoDB pages are typically half to nearly full, so allow 3 to 6 MB per sensor:
+
+| Sensors | Rows in a year | Disk space |
+|---|---|---|
+| 5 | 262,800 | 15 to 30 MB |
+| 10 | 525,600 | 30 to 60 MB |
+| 20 | 1,051,200 | 60 to 120 MB |
+
+Internet traffic is another 52,560 rows a year, about the same as one more sensor. Speed tests are negligible: under 1 MB
+even if run hourly.
+
+It stops growing after a year, as older rows are deleted daily. InnoDB reuses that space rather than shrinking the file.
 
 ### External network
 With UniFi credentials set, the manager reads the gateway (tested against a UCG Ultra) every 5 minutes
@@ -258,17 +356,21 @@ With UniFi credentials set, the manager reads the gateway (tested against a UCG 
   the last speed test, because the health summary reports 0 and "Idle". Turn on the gateway's scheduled
   speed test (Settings > Internet > WAN) to build a history.
 - **WAN throughput:** the current rate, and 5-minute (24 hours) and daily (7 days) WAN byte reports.
+  UniFi Network 11 keeps this history in a new API and leaves the `stat/report` ones empty, so when they're empty
+  the manager reads `v2/api/site/<site>/speedtest` and `v2/api/stats/recent/series` instead. Traffic history there
+  starts at the upgrade to 11.
 - **Cloud latency:** the gateway's own latency checks, which the UCG Ultra reports in `stat/health`
   under `wan.uptime_stats.WAN` in two lists:
   - `monitors`: the console's internet latency view, e.g. Microsoft, Google and 1.1.1.1. These come first.
   - `alerting_monitors`: WAN health checks, e.g. ping.ui.com, 1.1.1.1 and 8.8.8.8. These are added only
     for targets not already listed.
 
-  If neither list is found, the manager pings `WAN_PING_TARGETS` itself with `icmplib`. The dashboard
-  shows the source of each figure, and which targets didn't fit on the tile.
+  If neither list is found, the manager pings `WAN_PING_TARGETS` itself with `icmplib`. The Internet page
+  lists every target and where the figures came from; the tile has room for the first four.
 
-Use an API key (Settings > Control Plane > Integrations) or a local-only, read-only ("View Only")
-account. Ubiquiti cloud accounts with MFA can't log in this way. *exp/Unifi/unifiStats.py* runs the
+Use an API key (Settings > Control Plane > Integrations) or a local-only account. A read-only ("View Only")
+account is enough up to UniFi Network 10. Version 11 refuses it the traffic history (HTTP 403), which needs the Full
+Admin role; the manager only ever reads, but that login could change settings, so look after it. Ubiquiti cloud accounts with MFA can't log in this way. *exp/Unifi/unifiStats.py* runs the
 same reads from the command line, with `--raw` to dump the JSON, and reports where it finds latency
 monitors.
 
@@ -295,6 +397,9 @@ device MACs; *manager/presence.example.json* shows the format:
   "grace_minutes": 3,
   "people": [
     {"name": "Jon", "letter": "J", "macs": ["aa:bb:cc:dd:ee:01"], "client_names": ["Jons-Phone"]}
+  ],
+  "guests": [
+    {"name": "Joe", "letter": "JS", "macs": ["aa:bb:cc:dd:ee:03"], "client_names": ["Joes-Phone"]}
   ]
 }
 ```
@@ -316,16 +421,27 @@ under a pine tree. Each person's initial is drawn at double size on the side the
 colour (in the order they're listed): full brightness when home, dimmed when away, and grey before the
 first reading. Each side has room for four people. `/presence` returns the data as JSON.
 
-The tile is shown on the displays every 10 minutes, at :02, :12 ... :52. These minutes aren't used by
-any other announcement or by the network sweep. When someone changes from away to home, the manager
-immediately sends the tile with a scrolling message, "Jon is home", or "Jon and Kevin are home" if they
-arrive in the same minute:
+**Guests** are optional, in their own list. They only ever appear on the home side, while they're home, in small
+letters below the family, and their `letter` can be two characters. They're announced when they arrive, but don't
+count towards DEFCON. The 32x32 tile fits four guests, or eight people in all with nobody or three or more of the
+family at home. With three or more, everyone on the home side is drawn small to make room.
+
+**Made-up presence** is for testing the tile. Switch it on under Family in the debug app, or start with
+`STUB_PRESENCE=1`. The tile, the Family page and `/presence` then show made-up family and guests, whom you can
+send home or away. An arrival is announced on the real displays. Meanwhile real arrivals aren't announced, and
+DEFCON still uses the real family.
+
+The tile is sent to the displays only when someone comes home; it isn't on the schedule. When someone
+changes from away to home, the manager immediately sends it with a scrolling message, "Jon is home", or
+"Jon and Kevin are home" if they arrive in the same minute. Scheduled tiles wait for 30 seconds, then carry on as usual.
+The message's `duration` keeps the tile on the Cosmic Unicorns for those 30 seconds. Firmware from before
+`duration` was added ignores it and shows the tile for about 10:
 
 ```json
-{"layout": "layout2", "widgets": [{"type": "img", "data": "presence.brg565"}, {"type": "txt", "data": "Jon is home"}]}
+{"layout": "layout2", "duration": 30, "widgets": [{"type": "img", "data": "presence.brg565"}, {"type": "txt", "data": "Jon is home"}]}
 ```
 
-There's no message at start-up, when someone leaves, or when a phone briefly drops off Wi-Fi within the
+Nothing is sent at start-up, when someone leaves, or when a phone briefly drops off Wi-Fi within the
 grace period.
 
 ### DEFCON status
@@ -358,65 +474,55 @@ across daylight saving changes; `blue` is true during the night window (20:00 to
 |---|---|
 | :00 | Calendar preset |
 | :01, :06 ... :56 | Forecast preset |
-| :02, :12 ... :52 | Family presence preset (if set up) |
 | :03, :18, :33, :48 | Solar preset |
 | :04, :09 ... :59 | External network read from the UniFi gateway (if set up) |
 | :05, :10 ... :55 | Weather preset |
 | :07, :17 ... :57 | Network sweep |
-| every minute | Clock offset; family presence check (if set up) |
+| every minute | Clock offset; family presence check (if set up), which sends the tile if someone has come home |
 | every 30 seconds | DEFCON level (paused during the network sweep) |
 
-### Web dashboard
-`http://<server>:5000/` shows, from top to bottom: the uplink status, the DEFCON status, Quick Commands,
-today's calendar theme, the active widgets, all tiles, the sensor nodes, family presence (Who's Home), the external
-network, the network sweep results, and controls for publishing commands. The links across the top jump
-to each panel.
+### Web apps
+The manager serves two web apps, laid out for touch: tabs run along the bottom on a phone, and down the
+side on a tablet or desktop. Pages update themselves, so one can be left open on a wall tablet.
 
-Click any tile image on the page to send that tile to the Cosmic displays (`drjonea/display/cosmic`).
-That covers the tile monitor, today's calendar, the sensor overview, group and node tiles, and the WAN
-and presence tiles. Calendar tiles are sent with the clock overlay. Tiles can also be selected with the
-keyboard (Tab, then Enter), and a short message confirms what was sent.
+**Home**, at `http://<server>:5000/`, is for everyday use:
 
-**Quick Commands** has one button per display preset, each sending its tile to the displays: WEATHER,
-FORECAST, SOLAR, CALENDAR, SENSORS (`env`), NETWORK (`net`), PING, WAN, PRESENCE and PRIDE. The
-**Command Console** publishes any payload to any topic.
+| Page | Shows |
+|---|---|
+| Home | What each display was last told to show, DEFCON and its reasons, weather, family, rooms, internet and today's calendar theme |
+| Displays (`/displays`) | Every tile for a panel. Choose all displays or just one, then tap a tile to show it |
+| Rooms (`/rooms`) | Temperature, humidity and the 24-hour temperature range from each sensor |
+| History (`/history`) | Temperature, humidity, Wi-Fi speed, internet speed tests and internet traffic over a day, week, month or year, from the [database](#sensor-history) |
+| Family (`/family`) | Who is home, since when, and their connected devices |
+| Internet (`/internet`) | Current speeds, last speed test, cloud latency, traffic by day and speed test history |
 
-The **Network Tests** panel shows whether a sweep is running and which stage it is on, when the last one
-ran, and when the next is due. For the latest run it lists each node's MQTT ping (median, min-max,
-pongs received), ICMP ping (median, min-max, jitter, loss) and speed test (outcome, Mbps, time taken),
-plus any problems such as ICMP being unavailable. Below that is a summary of the previous nine runs.
-**SPEED TESTS** re-runs just the speed tests and **FULL SWEEP** runs all three stages. While a run is in
-progress the panel refreshes every two seconds. The same data is available as JSON from
-`/network-sweep`.
+A display is listed once it has reported its sensor readings. Tiles go to `drjonea/display/cosmic`, or
+`drjonea/display/cosmic/<clientid>` for one display, and calendar tiles are sent with the clock overlay.
+The [schedule](#schedule) carries on regardless, so it soon replaces a tile chosen by hand; the page says when.
+Displays don't report what they are showing, so the pages give the last tile sent since the manager started.
 
-The **DEFCON Status** panel shows the current level and each reason for it with its effect, when the
-level last changed, when it was last sent, and whether sending is paused for a network test. Buttons 5 to
-1 send that level to the displays straight away. The panel notes it was set manually, and the next
-automatic update, within 30 seconds, replaces it.
+**Debug**, at `/debug`, is for setting up and testing:
 
-The **Who's Home** panel shows the `presence` tile and, for each person, home or away, since when,
-when they were last seen, and their connected devices (name, IP, network and signal). People with no
-devices configured are flagged, and the last arrival message sent is shown. **REFRESH NOW** reads the
-gateway straight away.
+| Page | Shows |
+|---|---|
+| Panels (`/debug/panels/<panel>`) | Every tile a panel can draw, with links to each format. A tile that can't be drawn shows the reason |
+| Displays (`/debug/displays`) | Set brightness, scroll a message or run a speed test on one display or all; set the DEFCON level by hand; send any scheduled announcement |
+| Sensors (`/debug/sensors`) | Raw readings for every node, tests for a node or group, duplicate client IDs, and messages that couldn't be read |
+| Network (`/debug/network`) | Network sweep progress, results and earlier runs, with buttons to start one |
+| Messages (`/debug/messages`) | Publish any payload to any topic, the broker connection and subscriptions, and recent display messages |
+| Settings (`/debug/settings`) | The settings in use and the variable that sets each, the display schedule, and the calendar theme rule for each of the next few days |
 
-The **External Network** panel shows the `wan` tile, ISP and WAN IP, the last speed test, internet
-latency, uptime and drops, current traffic, and when the data was read. It also has a table of cloud
-latencies with their source, 24-hour throughput totals, averages and peaks, a per-day table for the last
-7 days, and the last 10 speed tests. **REFRESH NOW** reads the gateway straight away.
+The Settings page is read-only: those come from the environment, and changing one needs a restart. Passwords and
+keys are shown only as set or not set. Neither app has a login, so keep the manager on a trusted network.
 
-The **Sensor Nodes** panel shows the `env`, `net` and `ping` overview tiles for all nodes, then a section
-per group. Each group section has its own three tiles, each with a **SHOW ON DISPLAYS** button that sends
-it to the displays, plus **SPEED TEST GROUP** and **FULL SWEEP GROUP** buttons. Below that is a table of
-every node with its group, latest readings (temperature, humidity, Mbps, RSSI, ICMP and MQTT times,
-packet loss), IP address, how long ago it reported, previews of its node tiles, and a **SPEED TEST**
-button for that node alone. Stale nodes are greyed out. The Network Tests panel shows each run's scope:
-all nodes, one group, or one node.
+**Sensor locations** (`/debug/sensors/locations`, from the Sensors page) gives each sensor a name and a room.
+Choose a sensor, tap its room on the plan, and save. The names are used throughout the Home app, and the rooms by
+the [heat map](#heat-map). Changes apply straight away and are kept in `SENSOR_CONFIG_FILE`, which is in
+`.gitignore`. If the manager runs in a container, put that file on a volume. `/sensors` includes each node's
+`name` and `zone`.
 
-The **Today's Calendar Theme** panel ends with a row of tiles for the next six days, each with its
-theme. Clicking one sends that day's tile, with the clock, to the Cosmic displays
-(`drjonea/display/cosmic`). The **Today's Calendar Theme** panel also shows today's date and tile, the
-theme's description, the set it came from, the rule that chose it, and any other themes that also match
-today but were outranked.
+The same data is available as JSON from `/sensors`, `/history/data`, `/wan`, `/presence`, `/defcon`, `/network-sweep` and
+`/latest`, with `/events` streaming display messages.
 
 ### Calendar themes
 ![Eight calendar tiles: Alan Turing, Mendeleev, Easter, summer solstice, two advent days, Dickens and Monday: the Moon](images/calendar-themes.png)
@@ -499,6 +605,7 @@ Display commands are JSON objects sent on a display topic. The keys can be combi
 | Key | Example | Effect |
 |---|---|---|
 | `layout`, `widgets` | `{"layout": "layout2", "widgets": [{"type": "img", "data": "weather.brg565"}, {"type": "txt", "data": "Jon is home"}, {"type": "clock"}]}` | Show a tile fetched from `<httpConn>/32x32/<data>`, with optional scrolling text and clock overlay |
+| `duration` | `{"layout": "layout2", "duration": 30, "widgets": [...]}` | With `layout2`: whole seconds to show the tile before going back to the display's own screen, up to 3600. 10 if left out or not valid |
 | `defcon` | `{"defcon": 4}` | Set the DEFCON level, 1 to 5 |
 | `tz` | `{"tz": 60}` | Set the UTC offset in minutes |
 | `blue` | `{"blue": true}` | Night-time blue mode |

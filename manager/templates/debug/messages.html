@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Messages{% endblock %}
+
+{% block content %}
+<div class="cards">
+  <section class="card">
+    <h2>Send</h2>
+    <form action="{{ url_for('api.publish') }}" method="post" data-action>
+      <label class="field">Topic <input name="topic" value="{{ default_topic }}" autocapitalize="off" spellcheck="false" /></label>
+      <label class="field">Payload <textarea name="payload" rows="4" autocapitalize="off" spellcheck="false"></textarea></label>
+      <button class="button">Send</button>
+    </form>
+  </section>
+  <section class="card" id="broker" data-live="10">
+    <h2>Broker</h2>
+    <p class="headline {{ 'good' if connected else 'bad' }}">{{ 'Connected' if connected else 'Not connected' }}</p>
+    <ul class="rows">
+      {% for topic, status in subscriptions.items() %}<li><span>{{ topic }}</span><span class="{{ 'bad' if status == 'refused' }}">{{ status }}</span></li>{% endfor %}
+    </ul>
+  </section>
+  <section class="card wide" id="log" data-live="5">
+    <h2>Display messages</h2>
+    {% if log %}
+    <ul class="log">
+      {% for e in log %}<li><span class="note">{{ clock_time(e.at, '%H:%M:%S') }} {{ e.topic }}</span><code>{{ e.payload }}</code></li>{% endfor %}
+    </ul>
+    {% else %}<p class="note">Nothing sent or received on the display topics since start-up.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

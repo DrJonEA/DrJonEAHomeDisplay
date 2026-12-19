@@ -1,39 +1,38 @@
+{% from "_macros.html" import icon %}
+{% set areas = {
+  'home': [('home.index', 'home', 'Home'), ('home.displays', 'displays', 'Displays'), ('home.rooms', 'rooms', 'Rooms'), ('history.page', 'history', 'History'),
+           ('home.family', 'family', 'Family'), ('home.internet', 'internet', 'Internet')],
+  'debug': [('debug.panels', 'panels', 'Panels'), ('debug.displays', 'displays', 'Displays'), ('debug.sensors', 'rooms', 'Sensors'),
+            ('debug.family', 'family', 'Family'), ('debug.network', 'network', 'Network'), ('debug.messages', 'messages', 'Messages'), ('debug.settings', 'settings', 'Settings')],
+} %}
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{% block title %}Display Command Deck{% endblock %}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#05060a" />
+    <title>{% block title %}{% endblock %} &middot; {{ 'Display Debug' if app_area == 'debug' else 'Home Display' }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}" />
+    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
   </head>
-  <body>
-    <div class="deck">
-      <header class="deck-header">
-        <div>
-          <p class="deck-title">DISPLAY COMMAND DECK</p>
-          <p class="deck-subtitle">HOME NETWORK &middot; SIGNAL RELAY {{ request.host }}</p>
-        </div>
-        <nav class="deck-nav">
-          <a href="#status">STATUS</a>
-          <a href="#defcon">DEFCON</a>
-          <a href="#commands">COMMANDS</a>
-          <a href="#widgets">WIDGETS</a>
-          <a href="#tiles">TILES</a>
-          <a href="#sensors">SENSORS</a>
-          <a href="#network">NETWORK</a>
-          <a href="#presence">FAMILY</a>
-          <a href="#wan">WAN</a>
-          <a href="#console">CONSOLE</a>
-        </nav>
+  <body class="area-{{ app_area }}">
+    <nav class="tabs" aria-label="{{ 'Debug' if app_area == 'debug' else 'Home' }}">
+      {% for endpoint, symbol, label in areas[app_area] %}
+      <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == 'debug.sensors' and request.endpoint == 'debug.locations') %} aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ label }}</span></a>
+      {% endfor %}
+    </nav>
+    <div class="screen">
+      <header class="topbar">
+        <h1>{{ self.title() }}</h1>
+        {% if app_area == 'debug' %}
+        <a class="button" href="{{ url_for('home.index') }}">Home app</a>
+        {% else %}
+        <a class="button" href="{{ url_for('debug.index') }}">Debug</a>
+        {% endif %}
       </header>
-
-      {% block content %}{% endblock %}
-
-      <footer class="deck-footer">
-        &mdash; TRANSMISSION SECURE &mdash;
-      </footer>
+      <main>{% block content %}{% endblock %}</main>
     </div>
     {% block scripts %}{% endblock %}
   </body>

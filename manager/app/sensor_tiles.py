@@ -86,6 +86,11 @@ _GLYPHS = {
     "Y": ("101", "101", "010", "010", "010"),
     "Z": ("111", "001", "010", "100", "111"),
     "?": ("111", "001", "010", "000", "010"),
+    # Names, times and units, on panels with room for them.
+    " ": ("00", "00", "00", "00", "00"),
+    ":": ("0", "1", "0", "1", "0"),
+    "/": ("001", "001", "010", "100", "100"),
+    "°": ("11", "11", "00", "00", "00"),
 }
 GLYPH_HEIGHT = 5
 
@@ -95,9 +100,11 @@ def text_width(text, scale=1):
     return sum(widths) + scale * max(len(widths) - 1, 0)
 
 
-def draw_text(pixels, x, y, text, color, scale=1):
-    """Draw `text` with the 3x5 font at (x, y); returns the width drawn. Clips to the tile."""
+def draw_text(pixels, x, y, text, color, scale=1, bounds=(TILE_SIZE, TILE_SIZE)):
+    """Draw `text` with the 3x5 font at (x, y); returns the width drawn. Clips to `bounds`, the
+    tile's (width, height)."""
     start = x
+    width, height = bounds
     for ch in text:
         rows = _GLYPHS[ch]
         for gy, row in enumerate(rows):
@@ -107,7 +114,7 @@ def draw_text(pixels, x, y, text, color, scale=1):
                 for sy in range(scale):
                     for sx in range(scale):
                         px, py = x + gx * scale + sx, y + gy * scale + sy
-                        if 0 <= px < TILE_SIZE and 0 <= py < TILE_SIZE:
+                        if 0 <= px < width and 0 <= py < height:
                             pixels[px, py] = color
         x += (len(rows[0]) + 1) * scale
     return x - start - scale

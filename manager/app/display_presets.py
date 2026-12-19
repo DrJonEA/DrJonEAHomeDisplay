@@ -1,6 +1,6 @@
-"""Preset MQTT display commands shown as quick-action buttons in the dashboard.
+"""Preset MQTT display commands, most of them announced on a schedule, with buttons on the debug app's Displays page.
 
-Add a new preset here to get a matching button in the Quick Commands panel -
+Add a new preset here to get a matching button there -
 no template or route changes needed.
 """
 import json

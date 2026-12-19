@@ -22,6 +22,8 @@ import statistics
 import threading
 import time
 
+from .stub_sensors import STUB_GROUP
+
 PING_TOPIC = "GRP/display/TPC/PING"
 PONG_TOPIC = "TNG/+/TPC/PONG"
 MQTT_PING_ROUNDS = 5
@@ -98,7 +100,7 @@ def _stats(samples):
 
 
 class SweepRun:
-    """What one sweep did and found, for the dashboard. Written by the sweep thread only;
+    """What one sweep did and found, for the debug app. Written by the sweep thread only;
     readers take a deep copy via as_dict() under the lock."""
 
     def __init__(self, run_id, trigger, stages, nodes):
@@ -179,7 +181,8 @@ class NetworkSweep:
 
     def run(self, stages=STAGES, trigger="schedule", group=None, node=None):
         """One sweep (blocking)."""
-        nodes = [n for n in self.sensor_store.snapshot(since=time.time())["nodes"] if not n["stale"]]
+        nodes = [n for n in self.sensor_store.snapshot(since=time.time())["nodes"]
+                 if not n["stale"] and n["group"] != STUB_GROUP]     # stubs aren't devices to test
         if group:
             nodes = [n for n in nodes if n.get("group") == group]
         if node:

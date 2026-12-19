@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import reading, web_image with context %}
+{% block title %}Rooms{% endblock %}
+
+{% block content %}
+{% if rooms | selectattr('stub') | list %}<p class="warn">Includes made-up readings from stub sensors.</p>{% endif %}
+<div id="maps" class="maps" data-live="30">
+  {% for path in maps %}<figure class="card"><figcaption>{{ tile_label(path) }}</figcaption>{{ web_image(path) }}</figure>{% endfor %}
+</div>
+<div class="cards" id="rooms" data-live="20">
+  {% for r in rooms %}
+  <section class="card{{ ' stale' if r.stale }}">
+    <h2>{{ r.name }}</h2>
+    <p class="big">{{ '%.1f' % r.latest.temperature if r.latest.temperature is defined else '-' }}<small>°C</small></p>
+    <div class="readings">
+      {{ reading('Humidity', '%.0f' % r.latest.humidity if r.latest.humidity is defined else '-', '%') }}
+      {% if r.range %}{{ reading('Last 24h', '%.1f to %.1f' % r.range, '°C') }}{% endif %}
+    </div>
+    {% if r.room or r.stub %}<p class="note">{{ r.room or 'Not in a room' }}{{ ' (stub)' if r.stub }}</p>{% endif %}
+    <p class="note">{{ 'No reading for' if r.stale else 'Updated' }} {{ age(r.last_seen) }}{{ '' if r.stale else ' ago' }}</p>
+  </section>
+  {% else %}
+  <p class="notice">No temperature or humidity readings yet. Sensors appear here as they report.</p>
+  {% endfor %}
+</div>
+{% endblock %}

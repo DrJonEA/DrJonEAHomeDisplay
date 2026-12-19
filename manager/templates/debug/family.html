@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tile_image with context %}
+{% block title %}Family{% endblock %}
+
+{% block content %}
+<div id="family-test" data-live="0">
+  <section class="card">
+    <h2>Made-up presence</h2>
+    <p>{{ 'On: the panels and the Family page show these people, not the real ones.' if stub else 'Off. Switch on to try the family panel with made-up family and guests.' }}</p>
+    <form action="{{ url_for('debug.family_stub') }}" method="post" data-action>
+      <button class="button" name="run" value="{{ 'off' if stub else 'on' }}">Switch {{ 'off' if stub else 'on' }}</button>
+    </form>
+    <p class="note">Marking someone as home announces it on the real displays. While this is on, real arrivals
+      aren't announced. DEFCON still uses the real family.</p>
+  </section>
+  {% if stub %}
+  <div class="cards">
+    {% for title, group in (('Family', stub.people), ('Guests', stub.guests)) %}
+    <section class="card">
+      <h2>{{ title }}</h2>
+      <ul class="people">
+        {% for p in group %}
+        <li><span class="avatar{{ ' at-home' if p.home }}">{{ p.letter }}</span>{{ p.name }}
+          <span class="note">{{ 'Home' if p.home else 'Away' }}</span>
+          <form action="{{ url_for('debug.family_move') }}" method="post" data-action>
+            <input type="hidden" name="name" value="{{ p.name }}" />
+            <button class="button" name="home" value="{{ 'no' if p.home else 'yes' }}">{{ 'Leave' if p.home else 'Arrive' }}</button>
+          </form></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endfor %}
+    {% for panel in panels %}
+    <section class="card">
+      <h2>{{ panel.title }}</h2>
+      {{ tile_image(panel, 'presence', zoom=8 if panel.width == 32 else panel.zoom) }}
+    </section>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

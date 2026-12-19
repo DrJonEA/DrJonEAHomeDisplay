@@ -109,8 +109,11 @@ void TileAgent::run(){
 		}
 
 		now = to_ms_since_boot (get_absolute_time());
-		if ((last + TILE_TIME_MS) < now){
+		if (xTileShown && (now - xTileStart) >= xTileTimeMS){
 			Widgets::singleton()->setLayout(0);
+			xTileShown = false;
+		}
+		if ((now - last) > SENSOR_TIME_MS){
 			last = now;
 			sendSensors();
 		}
@@ -167,6 +170,7 @@ void TileAgent::processJSON(){
 					const char *s =  json_getValue(item);
 					printf("Mesg: %s\n",s);
 					Widgets::singleton()->message(s);
+					xTileShown = false; // message is on the default tile
 				}
 
 				widget = json_getSibling(widget);
@@ -178,6 +182,16 @@ void TileAgent::processJSON(){
 				if (!widgets  || JSON_ARRAY != json_getType(widgets)){
 					 printf("Error, the property is not found.\n");
 					 return ;
+				}
+
+				// Read before the image request, which reuses pBuffer for its URL
+				uint32_t duration = TILE_TIME_S;
+				json_t const* durationItem = json_getProperty( json, "duration" );
+				if (durationItem && JSON_INTEGER == json_getType(durationItem)){
+					int64_t d = json_getInteger( durationItem );
+					if (d > 0){
+						duration = (d > TILE_TIME_MAX_S) ? TILE_TIME_MAX_S : d;
+					}
 				}
 
 				widget = json_getChild(widgets);
@@ -223,6 +237,9 @@ void TileAgent::processJSON(){
 								msgStr,
 								clock
 								);
+						xTileStart = to_ms_since_boot (get_absolute_time());
+						xTileTimeMS = duration * 1000;
+						xTileShown = true;
 					}
 					delete(req);
 				}

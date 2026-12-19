@@ -21,9 +21,10 @@ def _current_slot(now, schedule_minutes):
 class CachedSource:
     """A single named source: a fetch function run on a cron-style minute schedule, with the last good result cached."""
 
-    def __init__(self, name, fetch_fn, schedule_minutes):
+    def __init__(self, name, fetch_fn, schedule_minutes, changes_display=False):
         self.name = name
         self.fetch_fn = fetch_fn
+        self.changes_display = changes_display
         self.schedule_minutes = sorted({m % 60 for m in schedule_minutes})
         self._lock = threading.Lock()
         self._value = None
@@ -66,10 +67,21 @@ class DataScheduler:
         self._sources = {}
         self._stop_event = threading.Event()
         self._thread = None
+        self._display_held_until = 0.0      # time.monotonic()
 
-    def register(self, name, fetch_fn, schedule_minutes):
-        """Register a data source. Safe to call before the scheduler thread has been started."""
-        self._sources[name] = CachedSource(name, fetch_fn, schedule_minutes)
+    def register(self, name, fetch_fn, schedule_minutes, changes_display=False):
+        """Register a data source. Safe to call before the scheduler thread has been started.
+        changes_display: it sends the displays a new tile, so it waits while they're held."""
+        self._sources[name] = CachedSource(name, fetch_fn, schedule_minutes, changes_display)
+
+    def hold_display(self, seconds):
+        """Leave what's on the displays alone for a while. Jobs that would change it run afterwards.
+        Keep this well under a minute: a job whose scheduled minute has passed is skipped."""
+        self._display_held_until = time.monotonic() + seconds
+
+    @property
+    def display_held(self):
+        return time.monotonic() < self._display_held_until
 
     def get(self, name):
         source = self._sources.get(name)
@@ -86,6 +98,9 @@ class DataScheduler:
         while not self._stop_event.is_set():
             now = time.time()
             for source in list(self._sources.values()):
+                # Checked for each source, as the presence check may have just started a hold.
+                if source.changes_display and self.display_held:
+                    continue
                 if source.is_due(now):
                     source.refresh(now)
             self._stop_event.wait(self.poll_interval_seconds)

@@ -1,11 +1,12 @@
-"""Family presence routes: JSON, manual refresh, and dashboard panel context."""
+"""Family presence routes: JSON, manual refresh, and page context."""
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, current_app, jsonify, redirect, url_for
+from flask import Blueprint, current_app, jsonify
 
 from ..presence import arrival_text
+from .context import done
 
 
 def _ago(epoch, now):
@@ -21,18 +22,28 @@ def _ago(epoch, now):
     return "%dd ago" % (secs // 86400)
 
 
+def presence_reading():
+    """(snapshot, updated, error), made up while stub presence is on."""
+    stub = current_app.stub_presence.latest
+    return (stub, stub["updated"], None) if stub else current_app.scheduler.get("presence")
+
+
+def presence_on():
+    return current_app.presence_enabled or current_app.stub_presence.running
+
+
 def presence_context():
-    """Template variables for the Family Presence panel."""
+    """Template variables for the Family page."""
     app = current_app
-    ctx = {"presence_enabled": app.presence_enabled, "presence_setup_error": app.presence_error,
+    ctx = {"presence_enabled": presence_on(), "presence_setup_error": app.presence_error,
            "presence": None, "presence_error": None}
-    if not app.presence_enabled:
+    if not ctx["presence_enabled"]:
         return ctx
     tz = ZoneInfo(app.mqtt_service.config.DISPLAY_TIMEZONE)
-    presence, updated, error = app.scheduler.get("presence")
+    presence, updated, error = presence_reading()
     now = time.time()
     if presence:
-        for p in presence["people"]:
+        for p in presence["people"] + presence["guests"]:
             p["since_text"] = (datetime.fromtimestamp(p["since"], tz).strftime("%a %H:%M")
                                if p.get("since") else "start-up")
             p["seen_text"] = _ago(p.get("last_seen"), now)
@@ -50,15 +61,19 @@ def create_presence_blueprint():
 
     @bp.route("/presence")
     def status():
-        if not current_app.presence_enabled:
+        if not presence_on():
             return jsonify({"enabled": False, "error": current_app.presence_error}), 404
-        presence, updated, error = current_app.scheduler.get("presence")
+        presence, updated, error = presence_reading()
         return jsonify({"enabled": True, "updated": updated, "error": error, "data": presence})
 
     @bp.route("/presence/refresh", methods=["POST"])
     def refresh():
-        if current_app.presence_enabled:
-            current_app.scheduler.refresh_now("presence")
-        return redirect(url_for("pages.index", _anchor="presence"))
+        if current_app.stub_presence.running:
+            return done("Showing made-up people, so nothing to refresh", "home.family")
+        if not current_app.presence_enabled:
+            return done("Family status isn't set up", "home.family", status=503)
+        current_app.scheduler.refresh_now("presence")
+        error = current_app.scheduler.get("presence")[2]
+        return done(error or "Updated", "home.family", status=502 if error else 200)
 
     return bp

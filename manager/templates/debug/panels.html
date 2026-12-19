@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tile_image, panel_tabs with context %}
+{% block title %}Panels{% endblock %}
+
+{% block content %}
+{{ panel_tabs(panels, panel, 'debug.panels', 'name') }}
+<ul class="rows facts">
+  <li><span>Size</span><span>{{ panel.width }} x {{ panel.height }}, shown here at {{ zoom }}x</span></li>
+  <li><span>Address</span><span>/{{ panel.name }}/&lt;tile&gt;.{{ panel.encoders | join(' or .') }}</span></li>
+  <li><span>Displays</span><span>{{ 'pictures for the home app, not a display' if not panel.physical else 'topic group ' ~ panel.group ~ ', fetching .' ~ panel.display_format if panel.switchable else 'none set up, so tiles can only be viewed' }}</span></li>
+</ul>
+<div id="panel-tiles" data-live="60">
+  {% for title, paths in sections %}
+  <h2 class="section">{{ title }}</h2>
+  <div class="tiles" style="--tile: {{ (panel.width * zoom) | int }}px">
+    {% for path in paths %}
+    <div class="tile">
+      {{ tile_image(panel, path, zoom) }}
+      <span>{{ path }}</span>
+      <span class="links">{% for fmt in panel.encoders %}<a href="{{ url_for('images.tile', panel=panel.name, tile=path, fmt=fmt) }}">{{ fmt }}</a>{% endfor %}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

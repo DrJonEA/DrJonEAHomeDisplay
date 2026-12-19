@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "_macros.html" import reading with context %}
+{% block title %}Network tests{% endblock %}
+
+{% block content %}
+<div id="network-sweep" data-live="{{ 2 if sweep_running else 15 }}">
+  <section class="card">
+    <div class="readings">
+      {{ reading('Status', ('Running: ' ~ (sweep_last.current or 'starting')) if sweep_running and sweep_last else 'Idle') }}
+      {% if sweep_last %}
+      {{ reading('Last run', fmt_time(sweep_last.started), '', sweep_last.trigger ~ ', ' ~ sweep_last.status) }}
+      {% else %}
+      {{ reading('Last run', 'None yet') }}
+      {% endif %}
+      {{ reading('Next scheduled', fmt_time(sweep_next)) }}
+    </div>
+    <form action="{{ url_for('network.run') }}" method="post" data-action class="buttons">
+      <button class="button" name="stages" value="speed"{{ ' disabled' if sweep_running }}>Speed tests</button>
+      <button class="button" name="stages" value="all"{{ ' disabled' if sweep_running }}>Full sweep</button>
+    </form>
+  </section>
+
+  {% if sweep_last %}
+  {% if sweep_last.notes %}
+  <ul class="warn">
+    {% for note in sweep_last.notes %}<li>{{ note }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+
+  <section class="card">
+  <h2>Run #{{ sweep_last.id }} &middot; {{ sweep_last.stage_text }} &middot; {{ sweep_last.scope or 'all nodes' }}</h2>
+  {% if sweep_last.nodes %}
+  <div class="table-scroll"><table>
+    <thead>
+      <tr>
+        <th>Node</th>
+        <th>IP</th>
+        <th>MQTT ping ms<br />median (min-max)</th>
+        <th>MQTT pongs</th>
+        <th>ICMP ms<br />median (min-max)</th>
+        <th>ICMP jitter / loss</th>
+        <th>Speed test</th>
+        <th>Mbps</th>
+        <th>Time s</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for node_id, r in sweep_last.nodes | dictsort %}
+      <tr>
+        <td>{{ node_id }}</td>
+        <td>{{ r.ip or '-' }}</td>
+        {% if r.mqtt %}
+          <td class="{{ 'bad' if r.mqtt.median is none }}">
+            {% if r.mqtt.median is not none %}{{ '%.1f' % r.mqtt.median }} ({{ '%.0f' % r.mqtt.min }}-{{ '%.0f' % r.mqtt.max }}){% else %}no pong{% endif %}
+          </td>
+          <td>{{ r.mqtt.received }}/{{ r.mqtt.sent }}</td>
+        {% else %}
+          <td>-</td><td>-</td>
+        {% endif %}
+        {% if r.icmp %}
+          <td class="{{ 'bad' if r.icmp.median is none }}">
+            {% if r.icmp.median is not none %}{{ '%.1f' % r.icmp.median }} ({{ '%.1f' % r.icmp.min }}-{{ '%.1f' % r.icmp.max }}){% else %}no reply{% endif %}
+          </td>
+          <td>{% if r.icmp.jitter is not none %}{{ '%.1f' % r.icmp.jitter }} / {% endif %}{{ '%.0f' % r.icmp.loss }}%</td>
+        {% else %}
+          <td>-</td><td>-</td>
+        {% endif %}
+        {% if r.speed %}
+          <td class="{{ 'good' if r.speed.status == 'ok' else ('' if r.speed.status in ('pending', 'testing') else 'bad') }}">{{ r.speed.status }}</td>
+          <td>{{ '%.2f' % r.speed.mbps if r.speed.mbps is not none else '-' }}</td>
+          <td>{{ '%.1f' % r.speed.elapsed if r.speed.elapsed is not none else '-' }}</td>
+        {% else %}
+          <td>-</td><td>-</td><td>-</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+
+  </section>
+
+  {% if sweep_runs | length > 1 %}
+  <section class="card">
+  <h2>Earlier runs</h2>
+  <div class="table-scroll"><table>
+    <thead>
+      <tr><th>#</th><th>Started</th><th>Trigger</th><th>Scope</th><th>Stages</th><th>Time s</th><th>Status</th><th>Mbps</th></tr>
+    </thead>
+    <tbody>
+      {% for run in sweep_runs[1:] %}
+      <tr>
+        <td>{{ run.id }}</td>
+        <td>{{ fmt_time(run.started) }}</td>
+        <td>{{ run.trigger }}</td>
+        <td>{{ run.scope or 'all nodes' }}</td>
+        <td>{{ run.stage_text }}</td>
+        <td>{{ '%.0f' % (run.finished - run.started) if run.finished else '-' }}</td>
+        <td class="{{ 'bad' if run.status not in ('done', 'running') }}">{{ run.status }}</td>
+        <td>{{ run.speed_summary }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

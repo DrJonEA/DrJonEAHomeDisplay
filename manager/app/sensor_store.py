@@ -102,6 +102,12 @@ class SensorStore:
             self._changed.notify_all()
         return node_id
 
+    def remove_group(self, group):
+        """Forget every node in a group."""
+        with self._lock:
+            self._nodes = {i: n for i, n in self._nodes.items() if n["group"] != group}
+            self.version += 1
+
     @staticmethod
     def _prune(node, now):
         cutoff = now - HISTORY_SECONDS

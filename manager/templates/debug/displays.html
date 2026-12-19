@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Displays{% endblock %}
+
+{% block content %}
+<div class="cards">
+  <section class="card">
+    <h2>Display settings</h2>
+    <form action="{{ url_for('debug.command') }}" method="post" data-action id="display-command">
+      <label class="field">Send to
+        <select name="target">
+          {% for panel, devices in groups %}
+          <optgroup label="{{ panel.title }}">
+            <option value="{{ panel.name }}">All {{ panel.title }} displays</option>
+            {% for d in devices %}<option value="{{ panel.name }}/{{ d.id }}">{{ d.id }}{{ ' (offline)' if d.stale }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+    </form>
+    <form action="{{ url_for('debug.command') }}" method="post" data-action data-with="display-command">
+      <input type="hidden" name="command" value="brightness" />
+      <label class="field">Brightness <output>50%</output>
+        <input type="range" name="value" min="0" max="100" step="5" value="50" />
+      </label>
+      <button class="button">Set brightness</button>
+    </form>
+    <form action="{{ url_for('debug.command') }}" method="post" data-action data-with="display-command">
+      <input type="hidden" name="command" value="message" />
+      <label class="field">Scrolling message <input name="value" maxlength="120" autocomplete="off" /></label>
+      <button class="button">Send message</button>
+    </form>
+    <form action="{{ url_for('debug.command') }}" method="post" data-action data-with="display-command">
+      <p class="field">Upload speed test, reported with the next sensor reading</p>
+      <button class="button" name="command" value="speedtest">Run speed test</button>
+    </form>
+    <p class="note">Displays don't report their brightness, so the slider doesn't show the current level.</p>
+  </section>
+
+  <section class="card">
+    <h2>DEFCON</h2>
+    <div id="defcon" data-live="10">
+      <div class="defcon">
+        <span class="defcon-level defcon-{{ defcon.level or 'none' }}">{{ defcon.level or '-' }}</span>
+        <ul class="plain">
+          {% for r in defcon.reasons %}<li>{{ r.text }} <small class="note">{{ 'no effect' if r.effect == 'none' else r.effect }}</small></li>
+          {% else %}<li>{{ 'All clear' if defcon.level else 'Not checked yet' }}</li>{% endfor %}
+        </ul>
+      </div>
+      <p class="note">Level since {{ clock_time(defcon.changed, '%H:%M:%S') }}, last sent {{ clock_time(defcon.sent, '%H:%M:%S') }}.</p>
+      {% if defcon.paused %}<p class="warn">Paused while a network test runs</p>{% endif %}
+      {% if defcon.manual %}<p class="warn">Set by hand to {{ defcon.manual.level }} at {{ clock_time(defcon.manual.at, '%H:%M:%S') }}</p>{% endif %}
+    </div>
+    <form action="{{ url_for('debug.defcon') }}" method="post" data-action class="buttons">
+      {% for n in (5, 4, 3, 2, 1) %}<button class="button defcon-{{ n }}" name="level" value="{{ n }}" aria-label="Send DEFCON {{ n }}">{{ n }}</button>{% endfor %}
+    </form>
+    <p class="note">Goes to every display. The next automatic update, within {{ defcon_interval }} seconds, replaces it.</p>
+  </section>
+
+  <section class="card wide">
+    <h2>Announcements</h2>
+    <p class="note">Send exactly what the schedule sends, to every display.</p>
+    <div class="buttons">
+      {% for preset in presets %}
+      <form action="{{ url_for('api.publish') }}" method="post" data-action>
+        <input type="hidden" name="topic" value="{{ preset.topic }}" />
+        <input type="hidden" name="payload" value="{{ preset_payload_json(preset) }}" />
+        <button class="button">{{ preset.label | capitalize }}</button>
+      </form>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

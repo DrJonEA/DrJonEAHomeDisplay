@@ -5,7 +5,11 @@ kept out of git because it holds device MACs; see presence.example.json):
 
     {"grace_minutes": 3,
      "people": [{"name": "Jon", "letter": "J", "macs": ["aa:bb:cc:dd:ee:ff"],
-                 "client_names": ["Jons-Phone"]}]}
+                 "client_names": ["Jons-Phone"]}],
+     "guests": [{"name": "Joe", "letter": "JS", "macs": [...], "client_names": [...]}]}
+
+Guests are optional. They're only ever shown while they're home, and don't count towards DEFCON. Their
+"letter" can be two characters.
 
 A person is home while any of their devices is in the gateway's connected-client list
 (stat/sta), matched by MAC or by its name in the UniFi console (which catches a phone that
@@ -29,15 +33,18 @@ def norm_mac(mac):
 
 
 def load_people(path):
-    """Read the people file. Returns (people, grace_seconds); raises if it's missing or invalid."""
+    """Read the people file. Returns (people, grace_seconds), with guests marked and after the family.
+    Raises if it's missing or invalid."""
     with open(path) as f:
         cfg = json.load(f)
     people = []
-    for i, p in enumerate(cfg.get("people", [])):
+    listed = [(p, False) for p in cfg.get("people", [])] + [(p, True) for p in cfg.get("guests", [])]
+    for i, (p, guest) in enumerate(listed):
         name = str(p["name"])
         people.append({
             "name": name,
-            "letter": str(p.get("letter") or name[:1]).upper()[:1],
+            "letter": str(p.get("letter") or name[:1]).upper()[:2 if guest else 1],
+            "guest": guest,
             "macs": [norm_mac(m) for m in p.get("macs", []) if m],
             "client_names": [str(n).lower() for n in p.get("client_names", []) if n],
             "slot": i,
@@ -69,7 +76,7 @@ class PresenceTracker:
         self.on_arrival = on_arrival
         self.latest = None
         self.last_arrival = None   # {"names": [...], "time": epoch}
-        self._state = {p["name"]: {"home": None, "since": None, "last_seen": None} for p in people}
+        self._state = {p["slot"]: {"home": None, "since": None, "last_seen": None} for p in people}
         self._bootstrapped = False
 
     def _bootstrap(self, now):
@@ -85,7 +92,7 @@ class PresenceTracker:
                 seen = rows[0].get("last_seen") if rows else None
                 if seen and (latest is None or seen > latest):
                     latest = seen
-            self._state[p["name"]]["last_seen"] = latest
+            self._state[p["slot"]]["last_seen"] = latest
         self._bootstrapped = True
 
     def update(self, now=None):
@@ -97,7 +104,7 @@ class PresenceTracker:
         people = []
         arrivals = []
         for p in self.people:
-            state = self._state[p["name"]]
+            state = self._state[p["slot"]]
             devices = [c for c in connected if _client_matches(c, p)]
             if devices:
                 state["last_seen"] = now
@@ -120,6 +127,7 @@ class PresenceTracker:
                 "name": p["name"],
                 "letter": p["letter"],
                 "slot": p["slot"],
+                "guest": p["guest"],
                 "configured": bool(p["macs"] or p["client_names"]),
                 "home": home,
                 "since": state["since"],
@@ -134,7 +142,9 @@ class PresenceTracker:
             })
         if arrivals:
             self.last_arrival = {"names": arrivals, "time": now}
-        self.latest = {"updated": now, "grace_minutes": self.grace / 60, "people": people,
+        self.latest = {"updated": now, "grace_minutes": self.grace / 60,
+                       "people": [p for p in people if not p["guest"]],
+                       "guests": [p for p in people if p["guest"]],
                        "last_arrival": self.last_arrival}
         if arrivals and self.on_arrival:
             try:

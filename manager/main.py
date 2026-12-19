@@ -19,5 +19,10 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     app.mqtt_service.start_background_thread()
     app.scheduler.start()
+    app.history.start()
+    if config.STUB_SENSORS:
+        app.stub_sensors.start()
+    if config.STUB_PRESENCE:
+        app.stub_presence.start()
     app.defcon.start()
-    app.run(host="0.0.0.0", port=5000, debug=True, use_reloader=False)
+    app.run(host="0.0.0.0", port=config.DSPMGR_PORT, debug=True, use_reloader=False)

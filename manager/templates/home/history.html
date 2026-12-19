@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+
+{% block content %}
+{% if not enabled %}
+<div class="notice">
+  <p>Not set up. Set <code>DB_HOST</code>, <code>DB_USER</code> and <code>DB_PASSWD</code> in the environment the
+  manager runs in, then restart it. The README has the steps for the database.</p>
+</div>
+{% else %}
+<nav class="segments" aria-label="Reading">
+  {% for key, label in metrics.items() %}<a href="{{ url_for('history.page', metric=key, days=days, end=end) }}"{% if key == metric %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+<nav class="segments" aria-label="Period">
+  {% for n in ranges %}<a href="{{ url_for('history.page', metric=metric, days=n, end=end) }}"{% if n == days %} aria-current="page"{% endif %}>{{ {1: 'Day', 7: 'Week', 30: 'Month', 365: 'Year'}[n] }}</a>{% endfor %}
+</nav>
+<div class="segments period">
+  <a href="{{ url_for('history.page', metric=metric, days=days, end=earlier) }}" aria-label="Earlier">&larr;</a>
+  <span>{{ period }}</span>
+  {% if not latest %}
+  <a href="{{ url_for('history.page', metric=metric, days=days, end=later) }}" aria-label="Later">&rarr;</a>
+  <a href="{{ url_for('history.page', metric=metric, days=days) }}">Now</a>
+  {% endif %}
+</div>
+<div id="charts" class="charts" data-source="{{ url_for('history.data', metric=metric, days=days, end=end) }}"
+     data-timezone="{{ timezone }}" data-latest="{{ 'yes' if latest else '' }}"><p class="notice">Loading</p></div>
+<p class="note">{% if metric == 'speedtest' %}Speed tests run by the gateway{% if days == 365 %}, as daily averages with the shading from lowest to highest{% else %}, one dot each{% endif %}. Each chart has its own scale. Move over or tap a chart to read them all at that time.
+  {% elif metric == 'traffic' %}The line is the average rate over each {{ {1: '10 minutes', 7: 'hour', 30: '4 hours', 365: 'day'}[days] }}. The peak is the highest 5-minute rate, and can be far above the line. Each chart has its own scale. Move over or tap a chart to read both at that time.
+  {% else %}{% if metric == 'mbps' %}The line is the last speed test in each 10 minutes{% if days > 1 %}, averaged over longer periods, with the shading from lowest to highest{% endif %}.{% else %}The line is the average and the shading runs from lowest to highest.{% endif %}
+  All the charts share one scale. Move over or tap a chart to read every sensor at that time.{% endif %}</p>
+<p><a class="button" href="{{ url_for('history.data', fmt='csv', metric=metric, days=days, end=end) }}" download>Download CSV</a></p>
+<div id="saving" data-live="60">
+  {% if error %}<p class="bad">Readings aren't being saved at the moment: {{ error }}. The last 24 hours are kept and will be saved when it's back.</p>
+  {% elif saved_until %}<p class="note">Saved up to {{ clock_time(saved_until) }}. New readings are added every 10 minutes.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}{% if enabled %}<script src="{{ url_for('static', filename='js/history.js') }}"></script>{% endif %}{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import web_image, panel_tabs with context %}
+{% block title %}Displays{% endblock %}
+
+{% block content %}
+{{ panel_tabs(panels, panel, 'home.displays', 'panel') }}
+
+<div id="switcher" data-live="20">
+  {% if panel.switchable %}
+  <nav class="chips" aria-label="Display">
+    <a href="{{ url_for('home.displays', panel=panel.name) }}"{% if not selected %} aria-current="page"{% endif %}>All displays</a>
+    {% for d in devices %}
+    <a href="{{ url_for('home.displays', panel=panel.name, display=d.id) }}" class="{{ 'stale' if d.stale }}"{% if selected == d.id %} aria-current="page"{% endif %}>{{ sensor_names.get(d.id, d.id) }}{{ ' (offline)' if d.stale }}</a>
+    {% endfor %}
+  </nav>
+  <p class="note">
+    {% if not showing %}Nothing sent yet.{% elif showing.tile %}Showing {{ tile_label(showing.tile) }} since {{ clock_time(showing.at) }}.{% else %}Showing the clock since {{ clock_time(showing.at) }}.{% endif %}
+    The schedule changes every display to {{ tile_label(next_tile[0]) }} at {{ clock_time(next_tile[1]) }}.
+  </p>
+  {% else %}
+  <p class="notice">You can look at these tiles, but not send them yet: no {{ panel.title }} displays are connected to the manager.</p>
+  {% endif %}
+
+  <form action="{{ url_for('home.show') }}" method="post" data-action>
+    <input type="hidden" name="panel" value="{{ panel.name }}" />
+    <input type="hidden" name="display" value="{{ selected or '' }}" />
+    {% for title, paths in sections %}
+    <h2 class="section">{{ title }}</h2>
+    <div class="tiles web">
+      {% for path in paths %}
+      {% set on = showing and showing.tile == path %}
+      <button class="tile{{ ' on' if on }}" name="tile" value="{{ path }}"{% if on %} aria-pressed="true"{% endif %}{{ ' disabled' if not panel.switchable }}>
+        {{ web_image(path) }}
+        <span>{{ tile_label(path) }}</span>
+      </button>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </form>
+</div>
+{% endblock %}
